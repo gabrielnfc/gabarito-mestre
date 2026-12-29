@@ -83,7 +83,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
-import { acharWorktree, caminhoDaWorktree, esquecerWorktrees, worktreesDe } from '../lib/base-entrega.mjs';
+import { acharWorktree, caminhoDaWorktree, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, worktreesDe } from '../lib/base-entrega.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
@@ -626,35 +626,63 @@ export function contexto(cwd, flags) {
 
 const normalizadoDb = (id) => id.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** Exportada para o painel (E4, T9). Lança `Falha` (`.erro`, `.message`). */
+/** `c` ⇒ o aviso com a causa, onde o git não respondeu à pergunta do checkout: vale a raiz até o fim do comando, sem perguntar de novo (cada pergunta pode custar o prazo inteiro). */
+const semGit = new WeakMap();
+
+/**
+ * GM-37 T8 (REQ-PAR-1, #78, #112): o checkout de onde se lê o que é da entrega (config, commit base, spec, mutações fora do escopo, branch): o principal se ele a carrega, senão o único secundário que a carrega,
+ * senão a raiz principal. Todo ponto que troca `c.raiz` por ele passa por aqui; o que não é da entrega (diário, worktrees, contexto, capacidade, `origin`) segue em `c.raiz`. Nunca recusa.
+ */
+function checkoutDe(c) {
+  if (semGit.has(c)) return c.raiz;
+  const l = checkoutParaLer(c.raiz, c.entrega);
+  if (l.motivo === 'sem_git') semGit.set(c, l.aviso);
+  return l.caminho;
+}
+/** ` no checkout <caminho>`, para a mensagem do que foi lido fora da raiz principal; '' na raiz. */
+const noCheckout = (c, checkout) => (checkout === c.raiz ? '' : ` no checkout ${checkout}`);
+
+/** O aviso de onde o último plano deste processo foi lido (`null`: nada a dizer). O `main` o zera no começo do comando e o põe em `aviso` no fim: nenhum comando o perde. */
+let avisoDoPlano = null;
+
+/**
+ * Exportada para o painel (E4, T9). Lança `Falha` (`.erro`, `.message`).
+ * GM-37 T8 (REQ-PAR-1): o plano é o do checkout da entrega (`dirDoPlano`), nunca recusado por checkout; o diário segue em `c.dirEntrega`, na raiz principal. Toda recusa diz de que checkout leu, se não é a raiz, e o aviso.
+ */
 export function carregarPlano(c) {
-  const arq = join(c.dirEntrega, 'plano.json');
-  const rel = relative(c.raiz, arq);
+  // a pasta do diário não tem o nome da entrega (id fora da forma cai em `_sem-id`): o id não vira caminho
+  const onde = basename(c.dirEntrega) === c.entrega ? dirDoPlano(c.raiz, c.entrega) : { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
+  if (onde.motivo === 'sem_git') semGit.set(c, onde.aviso);
+  avisoDoPlano = onde.motivo === 'mais_recente'
+    ? `plano lido: o de ${onde.checkout}, de commit mais recente; o plano.json de ${onde.checkout === c.raiz ? checkoutDe(c) : c.raiz} difere` : onde.aviso;
+  const arq = join(onde.dir, 'plano.json');
+  const rel = relative(onde.checkout, arq);
+  const nota = `${noCheckout(c, onde.checkout)}${avisoDoPlano === null ? '' : ` (${avisoDoPlano})`}`;
   let texto;
   try {
     texto = readFileSync(arq, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há loop para esta entrega`);
-    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})`);
+    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há loop para esta entrega${nota}`);
+    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})${nota}`);
   }
   let bruto;
-  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})`); }
+  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})${nota}`); }
   const v = validarPlano(bruto);
-  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}`);
+  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}${nota}`);
   const plano = v.plano;
-  if (plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${plano.entrega}" difere da pasta "${c.entrega}"`);
+  if (plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${plano.entrega}" difere da pasta "${c.entrega}"${nota}`);
   const vistos = new Map();
   for (const t of plano.tasks) {
-    if (!ID_RE.test(t.id)) throw new Falha('plano_invalido', `task ${JSON.stringify(t.id)} fora da forma ${ID_RE}: id vira branch, caminho e argv`);
+    if (!ID_RE.test(t.id)) throw new Falha('plano_invalido', `task ${JSON.stringify(t.id)} fora da forma ${ID_RE}: id vira branch, caminho e argv${nota}`);
     // APFS ignora caixa; o nome do banco ignora caixa e pontuação: dois ids que colidem em qualquer um dos dois são o mesmo recurso.
     for (const chave of [`caixa:${t.id.toLowerCase()}`, `banco:${normalizadoDb(t.id)}`]) {
       const outro = vistos.get(chave);
-      if (outro !== undefined) throw new Falha('plano_invalido', `tasks ${outro} e ${t.id} colidem (${chave.split(':')[0] === 'caixa' ? 'mesmo nome em sistema de arquivos sem distinção de caixa' : 'mesmo nome de banco'})`);
+      if (outro !== undefined) throw new Falha('plano_invalido', `tasks ${outro} e ${t.id} colidem (${chave.split(':')[0] === 'caixa' ? 'mesmo nome em sistema de arquivos sem distinção de caixa' : 'mesmo nome de banco'})${nota}`);
       vistos.set(chave, t.id);
     }
-    if (t.arquivos.length === 0) throw new Falha('plano_invalido', `task ${t.id} sem \`arquivos\`: escopo vazio não é escopo`);
+    if (t.arquivos.length === 0) throw new Falha('plano_invalido', `task ${t.id} sem \`arquivos\`: escopo vazio não é escopo${nota}`);
     const glob = t.arquivos.find((a) => GLOB.test(a));
-    if (glob !== undefined) throw new Falha('plano_invalido', `task ${t.id}: \`arquivos\` não aceita glob (${glob}); liste arquivos ou diretórios`);
+    if (glob !== undefined) throw new Falha('plano_invalido', `task ${t.id}: \`arquivos\` não aceita glob (${glob}); liste arquivos ou diretórios${nota}`);
   }
   return plano;
 }
@@ -665,19 +693,21 @@ function tarefa(plano, id) {
   return t;
 }
 
-/** `{cfg}`; ausente ⇒ `{cfg:null}`; ilegível ou de forma errada ⇒ falha (a config decide teto e banco: não adivinha). */
-function lerConfig(raiz) {
-  const f = join(raiz, 'harness.config.json');
+/** `{cfg}` do checkout da entrega; ausente ⇒ `{cfg:null}`; ilegível ou de forma errada ⇒ falha (a config decide teto e banco: não adivinha). */
+function lerConfig(c) {
+  const checkout = checkoutDe(c);
+  const onde = noCheckout(c, checkout);
+  const f = join(checkout, 'harness.config.json');
   let texto;
   try {
     texto = readFileSync(f, 'utf8');
   } catch (e) {
     if (e.code === 'ENOENT') return { cfg: null };
-    throw new Falha('config_invalida', `harness.config.json ilegível (${e.code ?? e.message})`);
+    throw new Falha('config_invalida', `harness.config.json${onde} ilegível (${e.code ?? e.message})`);
   }
   let cfg;
-  try { cfg = JSON.parse(texto); } catch (e) { throw new Falha('config_invalida', `harness.config.json inválido (${String(e.message).split('\n')[0]})`); }
-  if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Falha('config_invalida', 'harness.config.json: a raiz não é um objeto');
+  try { cfg = JSON.parse(texto); } catch (e) { throw new Falha('config_invalida', `harness.config.json${onde} inválido (${String(e.message).split('\n')[0]})`); }
+  if (cfg === null || typeof cfg !== 'object' || Array.isArray(cfg)) throw new Falha('config_invalida', `harness.config.json${onde}: a raiz não é um objeto`);
   return { cfg };
 }
 
@@ -1029,7 +1059,7 @@ const listaDeArquivos = (sujos) => `${sujos.slice(0, 5).join(', ')}${sujos.lengt
  * (comando que conserta o arquivo, como `eslint --fix`, deixaria o erro no commit que o revisor recebe). Toda recusa vem antes de gravar: nada é gravado e a rodada não conta. Vale também na reentrega (`--motivo`).
  */
 async function conferirRapidos(c, wt, task, sha, conferirAntes) {
-  const { rapidos, erros } = rapidosDaConfig(configDoCommitParaRapidos(c.raiz));
+  const { rapidos, erros } = rapidosDaConfig(configDoCommitParaRapidos(checkoutDe(c)));
   if (erros.length > 0) throw new Falha('rapidos_invalidos', `${erros.join('; ')}; nada foi gravado`, { erros });
   if (rapidos.length === 0) return;
   conferirAntes();
@@ -1091,7 +1121,7 @@ function abrir(c, plano, task) {
   tarefa(plano, task);
   const avisoReq = [...avisosDeReqSemTrecho(c, plano, task), ...avisoDeOriginHead(c.raiz)];
   const comAvisoReq = (r) => (avisoReq.length === 0 ? r : { ...r, aviso: [...(r.aviso ?? []), ...avisoReq] });
-  const { cfg } = lerConfig(c.raiz);
+  const { cfg } = lerConfig(c);
   const v = validarDb(cfg ?? {});
   if (!v.ok) throw new Falha('db_invalido', v.erro);
   const base = ramoDoPrincipal(c.raiz);
@@ -1111,9 +1141,10 @@ function abrir(c, plano, task) {
   if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
   recusarColisao(c, task);
   // GM-21 T3 (REQ-MIG-1): o plano é executável antes de criar qualquer coisa (worktree, branch, banco).
-  const conf = conferirExecutavel({ raiz: c.raiz, plano, eventos: lerDiarioEstrito(c.dirEntrega), cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: [task] });
+  const checkout = checkoutDe(c);
+  const conf = conferirExecutavel({ raiz: checkout, plano, eventos: lerDiarioEstrito(c.dirEntrega), cfg: configDoCommit(checkout), cfgLocal: cfg ?? {}, tasks: [task] });
   if (!conf.ok) {
-    throw new Falha('plano_nao_executavel', `o plano não é executável: ${conf.problemas.map(linhaDoProblema).join('; ')}; nada foi criado`, { problemas: conf.problemas });
+    throw new Falha('plano_nao_executavel', `o plano não é executável${noCheckout(c, checkout)}:${conf.problemas.map(linhaDoProblema).join('; ')}; nada foi criado`, { problemas: conf.problemas });
   }
   const caminho = caminhoDaWorktree(c.raiz, c.entrega, task);
   mkdirSync(dirname(caminho), { recursive: true });
@@ -1235,7 +1266,7 @@ function fechar(c, task) {
   }
   // Ignorado é regenerável (o repo o declarou em .gitignore): sai com a worktree e é relatado, nunca em silêncio.
   const ignorados = linhasStatus.filter((l) => l.startsWith('!! ') && l.slice(3).replace(/\/$/, '') !== TMP).map((l) => l.slice(3));
-  const { cfg } = lerConfig(c.raiz);
+  const { cfg } = lerConfig(c); // a mesma config com que o `abrir` clonou o banco
   const v = validarDb(cfg ?? {});
   if (!v.ok) throw new Falha('db_invalido', v.erro);
   let banco = 'n/a';
@@ -1273,21 +1304,22 @@ function fechar(c, task) {
 
 /**
  * GM-23 T7 (REQ-MUT-1, S4): `t.mutacoes` DENTRO do escopo da task é da branch revisada: lê `git show <sha>:<caminho>` (o sha aprovado no `integrar`, o do
- * último `task.concluida` no `iniciar revisor`). Fora do escopo (ex.: legado em `.harness/`, não rastreado) lê da árvore principal, como sempre.
- * `sha` ausente ⇒ árvore principal (nada foi concluído para ler).
+ * último `task.concluida` no `iniciar revisor`). Fora do escopo (ex.: legado em `.harness/`, não rastreado) lê da árvore do checkout da entrega (GM-37 T8), onde o comando `mutacoes` grava.
+ * `sha` ausente ⇒ essa mesma árvore (nada foi concluído para ler).
  */
 function posicaoDasMutacoes(c, plano, eventos, t, wt) {
-  const arq = resolve(c.raiz, t.mutacoes);
-  const rel = relative(c.raiz, arq);
+  const checkout = checkoutDe(c);
+  const arq = resolve(checkout, t.mutacoes);
+  const rel = relative(checkout, arq);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Falha('mutacoes_invalidas', `mutacoes "${t.mutacoes}" aponta para fora da raiz do repositório`);
   const norm = normalizarCaminho(rel);
-  const noEscopo = norm !== null && dentroDoEscopo(escopo(wt ?? c.raiz, escopoDaTask(plano, projetarEmendas(eventos), t.id)), norm);
-  return { arq, norm, noEscopo };
+  const noEscopo = norm !== null && dentroDoEscopo(escopo(wt, escopoDaTask(plano, projetarEmendas(eventos), t.id)), norm);
+  return { arq, norm, noEscopo, onde: noCheckout(c, checkout) };
 }
 
 function carregarMutacoes(c, plano, eventos, t, sha, wt) {
   if (t.mutacoes === undefined) return undefined;
-  const { arq, norm, noEscopo } = posicaoDasMutacoes(c, plano, eventos, t, wt);
+  const { arq, norm, noEscopo, onde } = posicaoDasMutacoes(c, plano, eventos, t, wt);
   let lista;
   try {
     if (noEscopo && typeof sha === 'string') {
@@ -1297,7 +1329,7 @@ function carregarMutacoes(c, plano, eventos, t, sha, wt) {
       lista = JSON.parse(readFileSync(arq, 'utf8'));
     }
   } catch (e) {
-    throw new Falha('mutacoes_invalidas', `mutacoes ${t.mutacoes}${noEscopo && typeof sha === 'string' ? ` em ${sha.slice(0, 12)}` : ''}: ${e.code ?? String(e.message).split('\n')[0]}`);
+    throw new Falha('mutacoes_invalidas', `mutacoes ${t.mutacoes}${noEscopo && typeof sha === 'string' ? ` em ${sha.slice(0, 12)}` : onde}: ${e.code ?? String(e.message).split('\n')[0]}`);
   }
   if (!Array.isArray(lista) || lista.length === 0) throw new Falha('mutacoes_invalidas', `mutacoes ${t.mutacoes}: esperado lista não vazia`);
   return lista;
@@ -1849,7 +1881,7 @@ function modeloDaInicio(c, papel) {
   const aviso = [];
   let cfg;
   try {
-    ({ cfg } = lerConfig(c.raiz));
+    ({ cfg } = lerConfig(c));
   } catch (e) {
     if (e instanceof Falha && e.erro === 'config_invalida') {
       aviso.push(`${e.erro}: ${e.message}; task.iniciada sem modelo`);
@@ -1991,13 +2023,14 @@ export function leiturasOutras(raiz, plano) {
 /** `despachar` só com as tasks cujo plano é executável; sem nenhuma, `esperar plano_nao_executavel`. Os problemas (e os da config, 1 vez) vão para `aviso`. */
 function tirarNaoExecutaveis(c, plano, eventos, cfg, acao, aviso) {
   if (acao.tipo !== 'despachar') return acao;
-  const conf = conferirExecutavel({ raiz: c.raiz, plano, eventos, cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: acao.itens.map((i) => i.task) });
+  const checkout = checkoutDe(c);
+  const conf = conferirExecutavel({ raiz: checkout, plano, eventos, cfg: configDoCommit(checkout), cfgLocal: cfg ?? {}, tasks: acao.itens.map((i) => i.task) });
   const itens = acao.itens.filter((i) => (conf.porTask[i.task] ?? []).length === 0);
   if (itens.length === acao.itens.length) return acao;
   const vistos = new Set();
   for (const p of acao.itens.flatMap((i) => conf.porTask[i.task] ?? [])) {
     const linha = linhaDoProblema(p);
-    if (!vistos.has(linha)) { vistos.add(linha); aviso.push(`plano_nao_executavel: ${linha}`); }
+    if (!vistos.has(linha)) { vistos.add(linha); aviso.push(`plano_nao_executavel${noCheckout(c, checkout)}: ${linha}`); }
   }
   return itens.length === 0 ? { tipo: 'esperar', motivo: 'plano_nao_executavel' } : { ...acao, itens };
 }
@@ -2088,7 +2121,7 @@ export function acaoDoContexto(acao, ctx, semTeto = () => acao) {
 }
 
 function proxima(c, plano, flags) {
-  const { cfg } = lerConfig(c.raiz);
+  const { cfg } = lerConfig(c);
   const eventos = lerDiarioEstrito(c.dirEntrega);
   const origin = lerConfigOrigin(c.raiz);
   const avisoOrigin = [];
@@ -2152,7 +2185,7 @@ function proxima(c, plano, flags) {
   aviso.push(...avisosDaRecusa(plano, eventos, cfgLote)); // GM-34 T2 (REQ-TET-1): a saída de cada task recusada pela Sombra, em qualquer ação
   // GM-31 T6 (REQ-FIL-1): a ação de hoje, já com pouso e contexto, passa por `comFila` no fim: pouso, integração, aprendizado e as paradas por regra vencem a fila; o adiamento do pouso
   // também (o dono pediu para o loop esperar, e o adiamento nunca solta o pendente). Com item do orquestrador ou da Sombra, `resolver {itens, junto}`.
-  const fila = filaDaRaiz({ c, plano, eventos, cfgLote, vivos: sinais.vivos });
+  const fila = filaDaRaiz({ c, plano, eventos, cfgLote, vivos: sinais.vivos, checkout: checkoutDe(c) });
   const comItens = acao.tipo === 'esperar' && acao.motivo === 'pouso_adiado' ? acao : comFila(acao, fila.itens, fila.suspender);
   // A árvore de aprendizados é lida UMA vez por chamada (nunca por item); só quando há o que despachar (o `junto` só é despacho quando a base é `despachar`).
   const extra = { cfg, ordenados, est, decisoes: projetarDecisoes(eventos), vigentes: acao.tipo === 'despachar' ? aprendizadosDaArvore(c, aviso) : [] };
@@ -2184,15 +2217,16 @@ function ondeContinuar(c, acao, aviso) {
 /**
  * GM-31 T6 (REQ-FIL-1, REQ-TOK-1): a fila do orquestrador com o que só o CLI sabe (`hashDaLiberacao` lê os achados no disco). Exportada: o Stop e o painel leem a MESMA conta do `proxima`
  * (item, suspensão e turno), sem anotar nada (quem anota é o `proxima`).
+ * `checkout` (GM-37 T8): de onde sai a spec da reancoragem. O CLI passa o da entrega; o Stop e o painel não passam e leem a da raiz, como antes: perguntar aqui poria git novo no prazo do hook.
  */
-export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos }) {
+export function filaDaRaiz({ c, plano, eventos, cfgLote, vivos, checkout = c.raiz }) {
   const fila = loopFila.filaDaRaiz({ c, plano, eventos, cfgLote, vivos, hashDoTeto: (task) => hashDaLiberacao(plano, eventos, task, c.raiz) });
-  return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(c, plano, req)) };
+  return { ...fila, itens: reancorarEmendas(fila.itens, eventos, (req) => reqForaDaSpec(checkout, plano, req)) };
 }
 
 /** #124: o REQ não tem parágrafo na spec do plano (a regra da Sombra, `trechoDoReq`). Só com a spec legível: sem ela, ou com ela fora da raiz, o comando fica como estava. */
-function reqForaDaSpec(c, plano, req) {
-  const r = lerSpec(c.raiz, plano);
+function reqForaDaSpec(checkout, plano, req) {
+  const r = lerSpec(checkout, plano);
   return r.ok && trechoDoReq(r.bytes.toString('utf8'), req) === null;
 }
 
@@ -2917,7 +2951,7 @@ async function executar(argv, cwd) {
       const eventos = lerDiarioEstrito(c.dirEntrega);
       if (diarioInvalido(plano, eventos)) throw new Falha('diario_invalido', 'o diário da entrega não passa na tabela de transições (evento fora de ordem ou de task desconhecida)');
       const cfgLote = configDoLote(lerConfigOrigin(c.raiz));
-      const fila = (evs, vivos) => filaDaRaiz({ c, plano, eventos: evs, cfgLote, vivos });
+      const fila = (evs, vivos) => filaDaRaiz({ c, plano, eventos: evs, cfgLote, vivos, checkout: checkoutDe(c) });
       if (forma.sub === 'listar') return loopFila.listar({ c, eventos, filaDaRaiz: fila }, forma);
       return loopFila.resolver({ c, plano, eventos, filaDaRaiz: fila, gravar, Falha }, forma);
     }
@@ -3105,7 +3139,7 @@ function paraORevisor(c, plano, task, sha) {
   if (typeof sha !== 'string') return saida;
   try {
     const wt = worktreeViva(c, task);
-    const base = ramoDoPrincipal(c.raiz);
+    const base = ramoDoPrincipal(checkoutDe(c));
     if (!loopIntegrar.temMerge(git, wt, base, sha)) return saida;
     const eventos = lerDiarioEstrito(c.dirEntrega);
     const nome = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega }).resolvida.base;
@@ -3749,6 +3783,7 @@ function pastaDoComando() {
 export async function main(argv, cwd = undefined) {
   let saida;
   let rc = 0;
+  avisoDoPlano = null;
   try {
     saida = { ok: true, ...(await executar(argv, cwd ?? pastaDoComando())) };
   } catch (e) {
@@ -3760,9 +3795,16 @@ export async function main(argv, cwd = undefined) {
       rc = 1;
     }
   }
+  // GM-37 T8 (REQ-PAR-1): de onde o plano foi lido, em todo comando, também no que recusa por outro motivo; a recusa que já o traz na mensagem não o repete
+  if (avisoDoPlano !== null && !String(saida.mensagem ?? '').includes(avisoDoPlano)) saida.aviso = [...(saida.aviso ?? []), avisoDoPlano];
   // GM-33 T37 (REQ-CTX-1): toda saída leva o recibo {resultado, sha, bloqueia, proxima, relatorio} junto dos campos de sempre
   process.stdout.write(`${JSON.stringify(loopRecibo.comRecibo(saida, { cli: 'loop', argv }))}\n`);
   return rc;
 }
 
-if (ehEntrypoint(import.meta.url)) main(process.argv.slice(2)).then((rc) => { process.exitCode = rc; });
+/** GM-37 T8: o prazo de cada git da pergunta do checkout, só no processo do CLI: um `worktree list` lento sob carga não vira recusa. Quem importa este módulo fica com o prazo dele. */
+const PRAZO_GIT_DO_CLI_MS = 60_000;
+if (ehEntrypoint(import.meta.url)) {
+  definirPrazoGit(PRAZO_GIT_DO_CLI_MS);
+  main(process.argv.slice(2)).then((rc) => { process.exitCode = rc; });
+}
