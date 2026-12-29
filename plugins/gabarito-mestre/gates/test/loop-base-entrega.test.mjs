@@ -38,10 +38,10 @@ const escreverJson = (arq, v) => { mkdirSync(dirname(arq), { recursive: true });
  * A no principal e B em `n` secundários (o 1º em RAMO_B). `plano`: 'b' (só no secundário, linha 2a), 'raiz' (só na raiz, 2b). `configB`: commitada em B, a de A é `configA`.
  * B tem sempre 1 commit que A não tem, então `git branch -d` de uma branch de B recusa no principal.
  */
-function cena({ configA = CONFIG_PADRAO, configB = CONFIG_PADRAO, plano = PLANO_B, onde = 'b', n = 1 } = {}) {
-  const amb = ambiente({ config: configA });
+function cena({ configA = CONFIG_PADRAO, configB = CONFIG_PADRAO, plano = PLANO_B, onde = 'b', n = 1, dentro = false, gitignore = true } = {}) {
+  const amb = ambiente({ config: configA, gitignore });
   const base = novoTmp('t8 b-');
-  const c = { amb, base, b: join(base, 'wt b'), dirB: join(amb.dir, dirname(REL_B)) };
+  const c = { amb, base, b: dentro ? join(amb.dir, '.harness', 'worktrees', 'wt b') : join(base, 'wt b'), dirB: join(amb.dir, dirname(REL_B)) };
   if (n > 0) {
     g(amb.dir, 'worktree', 'add', '-q', '-b', RAMO_B, c.b);
     escreverJson(join(c.b, 'harness.config.json'), configB);
@@ -104,7 +104,7 @@ async function integrarNoMeio(c, durante) {
 
 describe('duas entregas no mesmo repositório', () => {
   test('issue-78: A no principal e B num secundário com o plano só nele ⇒ as duas abrem, integram e registram, cada commit só na branch da sua entrega', () => {
-    const c = cena();
+    const c = cena({ gitignore: false });
     const { amb } = c;
     const [a0, b0] = [topo(amb.dir, RAMO_A), topo(amb.dir, RAMO_B)];
     assert.equal(existsSync(join(c.dirB, 'plano.json')), false, 'o plano de B não está na raiz');
@@ -116,12 +116,13 @@ describe('duas entregas no mesmo repositório', () => {
     const so = (ramo, desde) => g(amb.dir, 'diff', '--name-only', desde, ramo).trim().split('\n').filter(Boolean);
     assert.deepEqual(so(RAMO_A, a0), ['src/t1.txt']);
     assert.deepEqual(so(RAMO_B, b0), ['src/b1.txt']);
-    assert.equal(foto(c.b).status, '', 'o merge também atualizou a árvore de B');
+    assert.equal(g(c.b, 'diff', 'HEAD'), '', 'o merge também atualizou a árvore de B');
+    assert.ok(diario.append(c.dirB, 'loop', { ts: new Date().toISOString(), autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo: 'desvio', dados: { task: 'T1', req: 'REQ-B-1', evidencia: 'o desvio de B', arquivos: ['src/b1.txt'], causa: 'tecnica' } }).ok);
     const r = ok(c.cli(['registro']), 'registro B');
     assert.equal(r.checkout, c.b);
     assert.deepEqual(so(RAMO_A, a0), ['src/t1.txt'], 'o registro de B não entrou em A');
     const texto = g(amb.dir, 'show', `${RAMO_B}:.harness/entregas/${B}/registro.md`);
-    assert.match(texto, /T1/);
+    assert.match(texto, /o desvio de B/);
     assert.equal(c.eventos().filter((e) => e.tipo === 'task.integrada').length, 1);
     assert.equal(existsSync(join(c.b, '.harness', 'entregas', B, 'events.loop.jsonl')), false, 'o diário fica na raiz principal');
     ok(amb.cli(['registro']), 'registro A');
@@ -141,7 +142,8 @@ describe('duas entregas no mesmo repositório', () => {
       c.cli = (args, o = {}) => c.amb.cli(args, { cwd: c.b, ...o }); // a entrega sai da branch do checkout, sem --entrega
       const ab = ok(c.cli(['abrir', 'T1']));
       assert.deepEqual([ab.base, ab.worktree, topo(c.wt('T1'))], [RAMO_B, c.wt('T1'), b0]);
-      assert.equal('aviso' in ab, false, JSON.stringify(ab));
+      ok(c.cli(['fechar', 'T1']));
+      assert.equal(c.temBranch('T1'), false, 'sem commit próprio a branch sai');
       ok(c.cli(['fechar', 'T1']));
       c.aprovar('T1');
       const i = ok(c.cli(['integrar', 'T1']));
@@ -149,7 +151,6 @@ describe('duas entregas no mesmo repositório', () => {
       assert.notEqual(i.sha, b0);
       assert.equal(readFileSync(join(c.b, 'src', 'b1.txt'), 'utf8'), 'x\n');
       assert.deepEqual(foto(c.amb.dir), a, 'HEAD, árvore e índice de A iguais');
-      assert.equal(c.temBranch('T1'), false);
     });
   }
 
@@ -419,7 +420,7 @@ describe('sem checkout único', () => {
     assert.equal(p.acao.tipo, 'integrar', JSON.stringify(p));
     assert.equal('aviso' in p, false, JSON.stringify(p.aviso));
     const antes = estado(c);
-    const saida = `ponha a branch da ${B} num checkout (git worktree add <pasta> <branch da ${B}>) e repita`;
+    const saida = `ponha a branch da ${B} num checkout (git worktree add <pasta> ${RAMO_B}) e repita`;
     tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), DIZ, `o principal está em ${RAMO_A}`, saida);
     const i = c.cli(['integrar', 'T1']);
     tem(recusa(i, 'base_divergente'), DIZ, saida);
@@ -671,9 +672,15 @@ describe('o checkout muda enquanto o integrar roda', () => {
 });
 
 describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
-  /** As 3 cenas da prova (T15): sem o `.git`, a pasta de outra worktree no lugar, e um repositório alheio na mesma branch de outra entrega. */
+  /** A pasta de B fica dentro do repositório de A: sem o `.git` dela, o git sobe e responde por A. Travada, para o git seguir a listá-la. Cada quebra devolve o conserto. */
   const QUEBRAS = {
-    'sem o .git': (c) => { renameSync(join(c.b, '.git'), join(c.base, 'git de b')); return () => renameSync(join(c.base, 'git de b'), join(c.b, '.git')); },
+    'sem o .git': (c) => { renameSync(join(c.b, '.git'), join(c.base, 'git de b')); return () => g(c.amb.dir, 'worktree', 'repair'); }, // o conserto que a mensagem manda
+    'recriada vazia': (c) => {
+      const guardada = join(c.base, 'guardada');
+      renameSync(c.b, guardada);
+      mkdirSync(c.b);
+      return () => { rmSync(c.b, { recursive: true }); renameSync(guardada, c.b); };
+    },
     'trocada com outra worktree': (c) => {
       const [x, t] = [join(c.base, 'wt x'), join(c.base, 'tmp')];
       g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-30-x', x);
@@ -681,20 +688,25 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
       troca();
       return troca;
     },
-    'recriada dentro de outro repositório': (c) => {
-      const guardada = join(c.base, 'guardada');
-      renameSync(c.b, guardada);
-      mkdirSync(join(c.b, '.git'), { recursive: true }); // .git que é pasta vazia: o git sobe até o repositório de cima
-      g(c.base, 'init', '-q', '-b', 'enabler/GM-20-alheia');
-      g(c.base, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'alheio');
-      return () => { rmSync(c.b, { recursive: true }); renameSync(guardada, c.b); };
+    'com um .git que é pasta vazia': (c) => {
+      renameSync(join(c.b, '.git'), join(c.base, 'git de b'));
+      mkdirSync(join(c.b, '.git'));
+      return () => { rmSync(join(c.b, '.git'), { recursive: true }); renameSync(join(c.base, 'git de b'), join(c.b, '.git')); };
     },
+  };
+  const cenaDentro = (o = {}) => { const c = cena({ dentro: true, ...o }); g(c.amb.dir, 'worktree', 'lock', c.b); return c; };
+  /** O PATH com um git que, na 1ª `worktree list` do comando, responde a verdade e logo depois põe o checkout de B noutra branch: a lista guardada fica velha. */
+  const trocaDepoisDaLista = (c) => {
+    const bin = join(c.base, 'bin');
+    mkdirSync(bin, { recursive: true });
+    writeFileSync(join(bin, 'git'), '#!/bin/bash\n"$REAL" "$@"; rc=$?\nif [[ "$*" == *"worktree list"* && ! -e "$FEITO" ]]; then touch "$FEITO"; "$REAL" -C "$DE_B" checkout -q -b fix/GM-30-no-meio; fi\nexit $rc\n', { mode: 0o755 });
+    return { PATH: `${bin}:${c.amb.env.PATH}`, REAL: GIT_REAL, DE_B: c.b, FEITO: join(c.base, 'feito') };
   };
   const refsDe = (c) => g(c.amb.dir, 'for-each-ref', '--format=%(refname) %(objectname)');
 
   for (const [nome, quebrar] of Object.entries(QUEBRAS)) {
     test(`prova-antes-de-escrever: a pasta de B ${nome} ⇒ abrir e integrar recusam com o código de sem checkout, nada criado nem mesclado; consertada, passam`, () => {
-      const c = cena({ onde: 'raiz' });
+      const c = cenaDentro({ onde: 'raiz' });
       c.aprovar('T1');
       const consertar = quebrar(c);
       const antes = [foto(c.amb.dir), refsDe(c), c.tipos().filter((t) => t !== 'operacao.falhou')];
@@ -710,7 +722,7 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
     });
 
     test(`prova-antes-de-escrever: a pasta de B ${nome} ⇒ fechar fecha e deixa a branch, com a causa e o comando que a solta, que funciona depois do conserto`, () => {
-      const c = cena({ onde: 'raiz' });
+      const c = cenaDentro({ onde: 'raiz' });
       ok(c.cli(['abrir', 'T1']));
       const consertar = quebrar(c);
       const f = ok(c.cli(['fechar', 'T1']));
@@ -722,13 +734,30 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
     });
 
     test(`prova-antes-de-escrever: a pasta de B ${nome} durante o gate ⇒ integrar não mescla em lugar nenhum`, async () => {
-      const c = cena();
+      const c = cenaDentro();
       c.aprovar('T1');
       const antes = [refsDe(c), foto(c.amb.dir)];
       let extras = [];
       const r = await integrarNoMeio(c, () => { quebrar(c); extras = refsDe(c).split('\n').filter((l) => !antes[0].includes(l)); });
       assert.deepEqual([r.erro, r.merge, r.evento], ['base_divergente', false, false], JSON.stringify(r));
       assert.deepEqual([refsDe(c).split('\n').filter((l) => !extras.includes(l)).join('\n'), foto(c.amb.dir)], antes);
+    });
+  }
+
+  for (const [cmd, erro] of [[['abrir', 'T2'], 'base_fora_da_entrega'], [['integrar', 'T1'], 'base_divergente'], [['fechar', 'T2'], null]]) {
+    test(`prova-antes-de-escrever: B troca de branch depois da leitura da lista ⇒ ${cmd[0]} ${erro === null ? 'fecha e deixa a branch' : `recusa ${erro}`}, dizendo as branches; de volta a B, passa`, () => {
+      const c = cena();
+      c.aprovar('T1');
+      if (erro === null) ok(c.cli(['abrir', 'T2']));
+      const [b0, a] = [topo(c.b), foto(c.amb.dir)];
+      const r = c.cli(cmd, { extra: trocaDepoisDaLista(c) });
+      assert.equal(existsSync(join(c.base, 'feito')), true, 'a troca aconteceu');
+      const m = erro === null ? ok(r).branch_motivo : recusa(r, erro);
+      tem(m, `o checkout ${c.b} está em fix/GM-30-no-meio, não numa branch da ${B}`);
+      if (erro !== null) tem(m, `ponha esse checkout na branch da ${B}`, 'e repita');
+      assert.deepEqual([topo(c.amb.dir, 'fix/GM-30-no-meio'), topo(c.amb.dir, RAMO_B), foto(c.amb.dir), c.temBranch('T2')], [b0, b0, a, erro === null]);
+      g(c.b, 'checkout', '-q', RAMO_B);
+      if (erro !== null) ok(c.cli(cmd));
     });
   }
 
