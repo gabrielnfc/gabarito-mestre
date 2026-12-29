@@ -416,6 +416,38 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T8y_o_banco_que_ficou_sem_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const aviso = v.na ? avisoDeBancoEsquecido(c, task) : [];",
+    "para": "const aviso = [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=fechar-diz-o-banco-que-ficou test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8y2_o_aviso_do_banco_sem_db",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (cfg.db === undefined) return [];\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=fechar-diz-o-banco-que-ficou test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8y3_a_config_comparada_e_a_do_head",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "configDoCommit(c.raiz, git(c.raiz, 'config', '--get', `branch.${ramo(c, task)}.gabaritoBaseSha`))",
+    "para": "configDoCommit(c.raiz)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=fechar-diz-o-banco-que-ficou test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8s8_o_git_que_nao_lista_as_branches_derruba_a_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  } catch { /* fica o nome a preencher */ }",
+    "para": "  } finally { /* nada */ }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=sem-checkout-le-e-nao-abre:.nenhum test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T8b_plano_da_principal",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
     "de": "basename(c.dirEntrega) === c.entrega ? dirDoPlano(c.raiz, c.entrega)",

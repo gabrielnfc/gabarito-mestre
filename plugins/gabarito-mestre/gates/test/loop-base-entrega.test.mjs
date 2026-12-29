@@ -423,6 +423,7 @@ describe('sem checkout único', () => {
     const i = c.cli(['integrar', 'T1']);
     tem(recusa(i, 'base_divergente'), DIZ, saida);
     assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
+    tem(recusa(c.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: '--format=%(refname:short)' } }), 'base_divergente'), `<branch da ${B}>`); // o git que não lista as branches não muda o código
     assert.deepEqual(estado(c), antes);
     g(c.amb.dir, 'worktree', 'add', '-q', c.b, RAMO_B);
     ok(c.cli(['abrir', 'T2']), 'a saída da mensagem');
@@ -781,7 +782,27 @@ describe('cláusulas de cada regra', () => {
     assert.deepEqual([ab.base, topo(c.wt('T1')), gravado('gabaritoBase'), gravado('gabaritoBaseSha')], [RAMO_B, topo(c.b), RAMO_B, topo(c.b)]);
   });
 
-  test('mutacoes-no-escopo-de-b:o arquivo no escopo da task de B grava na worktree dela, sem o campo checkout', () => {
+  test('fechar-diz-o-banco-que-ficou: o checkout de B some depois do abrir e a config da raiz não tem db ⇒ fecha com o aviso, e o comando dele solta o banco; sem db, nenhum aviso', () => {
+    const c = cena({ onde: 'raiz' });
+    escreverJson(join(c.b, 'harness.config.json'), { ...CONFIG_PADRAO, db: { psql: [process.execPath, c.amb.psql], template: 'gm_tpl' } });
+    g(c.b, 'commit', '-qam', 'chore(GM-20): db');
+    writeFileSync(c.amb.estado, JSON.stringify({ dbs: { postgres: {}, gm_tpl: { comment: marcaPronto('S1'), template: true } } }));
+    const { banco } = ok(c.cli(['abrir', 'T1']));
+    g(c.amb.dir, 'worktree', 'remove', c.b);
+    const f = ok(c.cli(['fechar', 'T1']));
+    const sem = cena();
+    ok(sem.cli(['abrir', 'T1']));
+    const semAviso = ok(sem.cli(['fechar', 'T1']));
+    assert.deepEqual([f.banco, f.aviso?.length, c.amb.bancos().includes(banco)], ['n/a', 1, true], JSON.stringify(f));
+    tem(f.aviso[0], `o banco ${banco} pode ter ficado`, 'na raiz principal', `db-template.mjs soltar T1 --entrega ${B}`);
+    assert.equal('aviso' in semAviso, false);
+    g(c.amb.dir, 'worktree', 'add', '-q', c.b, RAMO_B);
+    const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'db-template.mjs'), 'soltar', 'T1', '--entrega', B], { cwd: c.b, encoding: 'utf8', env: c.amb.env });
+    assert.equal(r.status, 0, r.stdout + r.stderr);
+    assert.equal(c.amb.bancos().includes(banco), false);
+  });
+
+  test('mutacoes-no-escopo-de-b: o arquivo no escopo da task de B grava na worktree dela, sem o campo checkout', () => {
     const c = cena({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/b1.txt', 'src/mut.json'], mutacoes: 'src/mut.json' }], B) });
     ok(c.cli(['abrir', 'T1']));
     ok(c.cli(['iniciar', 'T1', 'implementador']));
