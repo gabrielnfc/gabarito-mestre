@@ -264,7 +264,8 @@
     "T5",
     "T7",
     "T9",
-    "T14"
+    "T14",
+    "T13"
    ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/scripts/loop.mjs",
@@ -484,7 +485,8 @@
     "plugins/gabarito-mestre/gates/src/guarda.ts",
     "plugins/gabarito-mestre/gates/dist/guarda.js",
     "plugins/gabarito-mestre/gates/test/leitores-sessao-checkout.test.mjs",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t13.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t13.json",
+    "plugins/gabarito-mestre/gates/test/leitores-caminho-entrega.test.mjs"
    ],
    "reqs": [
     "REQ-PAR-1"
@@ -504,9 +506,10 @@
     "Mutações, em leitores-sessao-checkout.test.mjs: T13a o relógio e T13b o Stop leem a raiz da sessão; T13c a guarda lê tasksDoPlano só da raiz; T13d entregaPublicada com o diário da sessão; T13e a pergunta; T13f a marca do dono.",
     "Mais mutações: T13g o cartão lê o diário da sessão; T13h o sessao.inicio volta à árvore da sessão; T13i o heartbeat vai à raiz; T13j a reserva do cartão sai; T13k o custo volta à sessão; T13l os leiturasOutras do Stop voltam à raiz da sessão.",
     "publicada-olha-os-outros-checkouts: raiz × outro checkout (ausente, inválido, fechado, aberto) × principal (main, na entrega) × sessão (principal, B, worktree de task) ⇒ true só sem task aberta em nenhum e sem inválido fora da raiz; encerramento.test.ts sem mudar. 1 mutação por cláusula.",
-    "stop-prazo-desde-a-partida: o prazo das perguntas novas de git conta do início do processo; sem folga, a raiz com aviso. Conferido por prazo recebido e chamada contada, com a partida atrasada como entrada, nunca por relógio de parede."
+    "stop-prazo-desde-a-partida: o prazo das perguntas novas de git conta do início do processo; sem folga, a raiz com aviso. Conferido por prazo recebido e chamada contada, com a partida atrasada como entrada, nunca por relógio de parede.",
+    "stop-chamadas-de-git (leitores-caminho-entrega.test.mjs): o Stop reaproveita a resposta do rev-parse no mesmo processo; as 2 listas fixas perdem o 2º, o 3º e o 4º rev-parse iguais e nada mais. Nenhuma outra asserção do arquivo muda."
    ],
-   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-sessao-checkout.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs test/cartao-sessao.test.mjs test/uso-subagent.test.mjs test/guarda-comandos.test.mjs test/guarda-pergunta.test.mjs test/encerramento.test.ts && node scripts/build.mjs --check",
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/leitores-sessao-checkout.test.mjs test/stop-loop.test.mjs test/relogio.test.mjs test/cartao-sessao.test.mjs test/uso-subagent.test.mjs test/guarda-comandos.test.mjs test/guarda-pergunta.test.mjs test/encerramento.test.ts test/leitores-caminho-entrega.test.mjs && node scripts/build.mjs --check",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t13.json"
   },
   {
