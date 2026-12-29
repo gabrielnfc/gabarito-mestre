@@ -388,6 +388,8 @@
    "arquivos": [
     "plugins/gabarito-mestre/gates/scripts/loop.mjs",
     "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
     "plugins/gabarito-mestre/gates/test/loop-base-entrega.test.mjs",
     "plugins/gabarito-mestre/gates/test/loop-cli-2.test.mjs",
     "plugins/gabarito-mestre/gates/test/loop-mutacoes.test.mjs",
@@ -417,14 +419,14 @@
     "fechar-entrega-sem-checkout (nenhum, e 2 secundários) dá ok como hoje. fechar-sem-commit-solta-a-branch e abrir-desfaz-no-secundario: a branch da task de B sai pelo checkout de B, e reabrir não dá branch_existe.",
     "checkout-sai-durante-o-integrar ⇒ base_divergente, sem merge nem evento. Secundário com árvore suja que o merge toca ⇒ merge_falhou, sem evento.",
     "custo-do-painel: com a entrega no principal, o git que estadoDoPainel abre a mais que hoje é fixo (a lista de worktrees e a config de origin): não cresce com planos nem worktrees. Contagem pelo git de mentira, sem relógio, com o número no relatório. Git que falha ⇒ plano da raiz, painel de pé.",
-    "entrega-no-principal-igual: loop-cli, loop-cli-2, loop-aprendizado e fumaca-loop passam sem mudar asserção.",
+    "entrega-no-principal-igual: loop-cli, loop-cli-2, loop-aprendizado e fumaca-loop passam sem mudar asserção. T14k (gm32-t14) segue casando sem mudar.",
     "Mutações em gm37-t8.json, onde se escreve: T8a merge na principal; T8d sha base da principal; T8f branch -d do fechar na principal; T8g fechar recusa sem checkout; T8n o comando mutacoes grava na principal; T8o branch -d do desfazer na principal.",
     "Recusas: T8e contexto lança sem checkout; T8p sem_git segue no abrir; T8q sem_git segue no integrar; T8r não relê a lista antes do merge; T8s HEAD solto com secundário recusa.",
     "Onde se lê: T8b plano da principal; T8i conferência do proxima na principal; T8j a do abrir; T8k rápidos da principal; T8l config do banco no fechar da principal; T8m mutações fora do escopo lidas da principal; T8t base do revisor pela principal.",
     "Mais leitura: T8u spec da reancoragem pela principal; T8v aviso do plano escolhido some.",
     "mutacoes-antigas-casam: T8l, T8s (gm28-t8), T15e, T15g, T15l, T15ae, T15af (gm32-t15), T23i (gm33-t23), T7c, T7m (gm28-t7), T12v, T12w, T12x (gm32-t12) e as de gm37-t5 e gm37-t6 em trecho mexido têm o `de` 1 vez no arquivo, com o `teste` original e a mesma regra, e saem mortas.",
-    "T14k (gm32-t14) segue casando sem mudar.",
-    "prova-antes-de-escrever: abrir, integrar e o branch -d do fechar chamam a prova da T15 no checkout antes de escrever; não provou ⇒ a recusa que já têm para checkout ausente (o fechar não recusa, só deixa a branch). As 3 cenas da T15 em cada um; 1 mutação por chamada."
+    "prova-antes-de-escrever: abrir, integrar e o branch -d do fechar chamam a prova da T15 no checkout antes de escrever; não provou ⇒ a recusa que já têm para checkout ausente (o fechar não recusa, só deixa a branch). As 3 cenas da T15 em cada um; 1 mutação por chamada.",
+    "hooks-do-dono-no-prazo: responder e aprovar põem 1 s por git na entrada do processo; a falha do worktree list é lembrada por raiz, e a releitura antes do merge pergunta de novo. Lista lenta com 1, 3 e 6 entregas ⇒ 1 pergunta, a raiz com aviso, dentro dos 10 s do hook. 1 mutação por cláusula."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-base-entrega.test.mjs test/registro-base-entrega.test.mjs test/loop-aprendizado.test.mjs test/loop-cli.test.mjs test/loop-cli-2.test.mjs test/loop-cli-4.test.mjs test/loop-cli-5.test.mjs test/loop-caminho-entrega.test.mjs test/loop-dois-caminhos.test.mjs test/loop-mutacoes.test.mjs test/concluir-rapidos.test.mjs test/loop-integrar.test.mjs test/responder.test.mjs test/responder-leitura.test.mjs test/aprovar-spec.test.mjs test/painel-cli.test.mjs test/fumaca-loop.test.mjs test/skills-shell.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t8.json"
