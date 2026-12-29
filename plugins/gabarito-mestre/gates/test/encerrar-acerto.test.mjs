@@ -22,7 +22,7 @@ import { execFileSync, spawnSync } from 'node:child_process';
 import { accessSync, constants as fsConstants, mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, realpathSync, rmSync, chmodSync, existsSync, statSync, lstatSync, renameSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import * as diario from '../dist/diario.js';
 import { entregaPublicada, SESSAO_QUALQUER } from '../dist/guarda.js';
 import { encerrarEntrega, LIMITES_DA_PROVA } from '../scripts/comando-dono.mjs';
@@ -132,10 +132,34 @@ function gitTravado(travar = ['cat-file', 'merge-base', 'diff']) {
   return dir;
 }
 const stdinTui = (dir, comando, args, extra = {}) => ({ session_id: 'S-dono', cwd: dir, hook_event_name: 'UserPromptExpansion', command_name: `${PREFIXO}${comando}`, command_args: args, command_source: 'plugin', ...extra });
-function hook(dir, comando, args, { gh, pathExtra = [], env = {}, extra = {} } = {}) {
+/**
+ * GM-37 T16 (REQ-GAT-5): a prova da PR tem prazos de parede (gh 3 s, git 1 s, total 6 s, comando 8,5 s) e o `ps`, o `gh` e o `git` demoram mais sob carga; o caso que passa pela prova
+ * não pode cair por isso. O hook roda com os prazos do produto trocados por prazos folgados (as opções `ghMs`, `gitMs`, `orcamentoMs` e `prazoMs` que `encerrarEntrega` já aceita): um
+ * carregador de módulo troca, SÓ na memória do filho, a chamada de `encerrarEntrega` do hook por uma com essas opções; o arquivo do produto não muda.
+ * `prazoPadrao: true` (o caso que PROVA o prazo, ou que prova que o git não é chamado) roda o hook como ele é.
+ */
+const SEM_PRAZO = Object.freeze({ ghMs: 120_000, gitMs: 120_000, orcamentoMs: 600_000, prazoMs: 600_000 });
+const REGISTRO_SEM_PRAZO = (() => {
+  const fonte = `export async function load(url, contexto, seguinte) {
+  const r = await seguinte(url, contexto);
+  if (!url.endsWith('/scripts/comando-dono.mjs')) return r;
+  const de = 'encerrarEntrega(cwd, args, sessao)';
+  const s = String(r.source);
+  if (s.split(de).length !== 2) throw new Error('T16: a chamada de encerrarEntrega no comando do dono mudou');
+  return { ...r, source: s.replace(de, 'encerrarEntrega(cwd, args, sessao, JSON.parse(process.env.GM_T16_OPCOES))') };
+}
+`;
+  const pasta = tmp('enc-sem-prazo-');
+  const arq = join(pasta, 'registro.mjs');
+  writeFileSync(join(pasta, 'carregador.mjs'), fonte);
+  writeFileSync(arq, `import { register } from 'node:module';\nregister(${JSON.stringify(pathToFileURL(join(pasta, 'carregador.mjs')).href)});\n`);
+  return pathToFileURL(arq).href;
+})();
+function hook(dir, comando, args, { gh, pathExtra = [], env = {}, extra = {}, prazoPadrao = false } = {}) {
   const PATH = [...pathExtra, ...(gh === undefined ? [] : [gh.dir]), process.env.PATH].join(':');
+  const semPrazo = comando === 'encerrar' && !prazoPadrao;
   const t0 = process.hrtime.bigint();
-  const r = spawnSync(process.execPath, [HOOK], { input: JSON.stringify(stdinTui(dir, comando, args, extra)), encoding: 'utf8', cwd: dir, env: envLimpo({ PATH, ...env }) });
+  const r = spawnSync(process.execPath, [...(semPrazo ? ['--import', REGISTRO_SEM_PRAZO] : []), HOOK], { input: JSON.stringify(stdinTui(dir, comando, args, extra)), encoding: 'utf8', cwd: dir, env: envLimpo({ PATH, ...(semPrazo ? { GM_T16_OPCOES: JSON.stringify(SEM_PRAZO) } : {}), ...env }) });
   const ms = Number(process.hrtime.bigint() - t0) / 1e6;
   let j = null; try { j = r.stdout.trim() === '' ? null : JSON.parse(r.stdout); } catch { /* fica null */ }
   return { rc: r.status, j, out: r.stdout, err: r.stderr, ms };
@@ -515,7 +539,7 @@ test('lote-tudo-ou-nada-falha-no-meio: pasta que não aceita gravação é achad
   let chamadas = 0;
   const append = (d, s, ev) => (++chamadas === 3 ? { ok: false, erro: 'disco cheio (simulado)' } : diario.append(d, s, ev));
   const ghProva = () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr)) });
-  const r = await encerrarEntrega(dir, `${ids.join(',')} 10`, 'S-dono', { ghProva, append });
+  const r = await encerrarEntrega(dir, `${ids.join(',')} 10`, 'S-dono', { ...SEM_PRAZO, ghProva, append });
   assert.equal(r.ok, false);
   assert.equal(r.erro, 'gravacao_parcial');
   assert.match(r.mensagem, new RegExp(`gravadas: ${ids[0]}, ${ids[1]}`));
@@ -581,7 +605,7 @@ test('caminho-de-hoje-nao-pede-prova: 1 entrega COM diário segue pelo gh de hoj
   entregaFeita(dir, 'PBI-1', 2);
   g(dir, 'add', '-A'); g(dir, 'commit', '-q', '-m', 'cena');
   const gh = ghFalso({ 10: { number: 10, state: 'MERGED', mergedAt: MERGED_AT } }); // sem baseRefName, mergeCommit nem files
-  passou(encerrar(dir, 'PBI-1 10', gh, { pathExtra: [gitTravado()] }));
+  passou(encerrar(dir, 'PBI-1 10', gh, { pathExtra: [gitTravado()], prazoPadrao: true }));
   assert.deepEqual(gh.chamadas(), ['pr view 10 --json number,state,mergedAt']);
   assert.equal(encerradas(dir, 'PBI-1').length, 1);
 });
@@ -721,7 +745,7 @@ test('lote-gravacao-sem-efeito-diz-onde-parou: o diário que aceita o evento mas
   const ghProva = () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr)) });
   let n = 0;
   const append = (d, s, ev) => (++n === 2 ? { ok: true, gravado: 'evento' } : diario.append(d, s, ev)); // o 2º "grava" sem gravar
-  const r = await encerrarEntrega(dir, `${ids.join(',')} 10`, 'S-dono', { ghProva, append });
+  const r = await encerrarEntrega(dir, `${ids.join(',')} 10`, 'S-dono', { ...SEM_PRAZO, ghProva, append });
   assert.equal(r.ok, false); assert.equal(r.erro, 'gravacao_parcial');
   assert.match(r.mensagem, new RegExp(`falhou em ${ids[1]}: o evento foi gravado mas o diário relido não dá a entrega por encerrada`));
   assert.match(r.mensagem, new RegExp(`gravadas: ${ids[0]}; não gravadas: ${ids[1]}, ${ids[2]}`));
@@ -987,7 +1011,7 @@ test('encerrar-commit-ausente: o commit não está no clone ⇒ pr_nao_conferido
   assert.ok(!r2.includes('/gabarito-mestre:encerrar LD-2 10'));
   // mesmo sem o commit, a com diário segue pelo caminho de hoje (sem prova): o comando dito vale
   const ghHoje = ghFalso({ 10: { number: 10, state: 'MERGED', mergedAt: pr.mergedAt } });
-  passou(encerrar(dir, 'LD-1 10 2.8.5', ghHoje, { pathExtra: [gitTravado()] }));
+  passou(encerrar(dir, 'LD-1 10 2.8.5', ghHoje, { pathExtra: [gitTravado()], prazoPadrao: true }));
   assert.equal(encerradas(dir, 'LD-1').length, 1);
 });
 
@@ -1084,7 +1108,7 @@ test('encerrar-git-travado-no-conteudo: o git que trava no diff --raw ou no log 
     cena(dir);
     const pr = perderAPr(dir, { pr: { 'src/PBI-1-2.ts': 'a\n' } });
     const antes = todos(dir);
-    const r = encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitTravado(travar)] });
+    const r = encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitTravado(travar)], prazoPadrao: true });
     bloqueou(r, /pr_nao_conferido.*git.*expirou/);
     assert.ok(r.ms < 6500, `${travar}: o hook levou ${Math.round(r.ms)} ms`);
     assert.deepEqual(todos(dir), antes);
@@ -1397,7 +1421,7 @@ test('encerrar-raso-conferencia-trava: o git que trava no rev-parse do clone ras
   for (const [nome, montar] of [['commit ausente', ausente], ['fora da base', cenaDaPrPerdida]]) {
     const { dir, pr } = montar();
     const antes = todos(dir);
-    const r = encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitTravado(['--is-shallow-repository'])] });
+    const r = encerrar(dir, 'PBI-1 10', ghDaPr(10, pr), { pathExtra: [gitTravado(['--is-shallow-repository'])], prazoPadrao: true });
     bloqueou(r, /pr_nao_conferido.*git.*expirou/);
     assert.ok(r.ms < 6500, `${nome}: o hook levou ${Math.round(r.ms)} ms`);
     assert.deepEqual(todos(dir), antes, `${nome}: nada gravado`);
@@ -1711,7 +1735,7 @@ test('lote-gravacao-recusada-diz-o-motivo: o diário que recusa o evento (ok fal
     const ghProva = () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr)) });
     let n = 0;
     const append = (d, s, ev) => (++n === 2 ? resposta : diario.append(d, s, ev));
-    const r = await encerrarEntrega(dir, `${ids.join(',')} 10`, 'S-dono', { ghProva, append });
+    const r = await encerrarEntrega(dir, `${ids.join(',')} 10`, 'S-dono', { ...SEM_PRAZO, ghProva, append });
     assert.equal(r.erro, 'gravacao_parcial', nome);
     assert.match(r.mensagem, new RegExp(`falhou em ${ids[1]}: `), nome);
     assert.match(r.mensagem, motivo, nome);
@@ -1907,7 +1931,7 @@ test('prova-gh-travado: o gh que não responde (lote de 20) é cortado no limite
   const { dir, ids } = cenaDoLote(20, 'GT');
   const antes = todos(dir);
   const gh = ghFalso({ 10: {} }, { dorme: true });
-  const r = encerrar(dir, `${ids.join(',')} 10`, gh);
+  const r = encerrar(dir, `${ids.join(',')} 10`, gh, { prazoPadrao: true });
   bloqueou(r, /pr_nao_conferido.*expirou/);
   assert.ok(r.ms < 6500, `o hook inteiro levou ${Math.round(r.ms)} ms`);
   console.log(`gh travado (lote de 20): ${Math.round(r.ms)} ms até a recusa`);
@@ -1918,7 +1942,7 @@ test('prova-gh-travado: o gh que não responde (lote de 20) é cortado no limite
 test('prova-git-travado: o git que não responde em cat-file, merge-base ou diff é cortado no limite, recusa pr_nao_conferido, nada gravado', () => {
   const { dir, ids, gh } = cenaDoLote(20, 'GG');
   const antes = todos(dir);
-  const r = encerrar(dir, `${ids.join(',')} 10`, gh, { pathExtra: [gitTravado()] });
+  const r = encerrar(dir, `${ids.join(',')} 10`, gh, { pathExtra: [gitTravado()], prazoPadrao: true });
   bloqueou(r, /pr_nao_conferido.*git.*expirou/);
   assert.ok(r.ms < 6500, `o hook inteiro levou ${Math.round(r.ms)} ms`);
   console.log(`git travado (lote de 20): ${Math.round(r.ms)} ms até a recusa`);
@@ -1945,7 +1969,7 @@ test('prova-orcamento-total: com o orçamento curto, gh lento e git lento (cada 
 
 test('lote-de-20-medido: 20 entregas e 1 PR ⇒ 20 eventos, 1 consulta ao gh, e o hook inteiro bem abaixo do prazo', () => {
   const { dir, ids, gh } = cenaDoLote(20, 'LV');
-  const r = encerrar(dir, `${ids.join(',')} 10`, gh);
+  const r = encerrar(dir, `${ids.join(',')} 10`, gh, { prazoPadrao: true });
   const msg = passou(r);
   for (const id of ids) assert.match(msg, new RegExp(`${id}\\b`));
   assert.equal(gh.chamadas().length, 1);
