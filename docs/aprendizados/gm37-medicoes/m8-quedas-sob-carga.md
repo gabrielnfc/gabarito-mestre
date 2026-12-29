@@ -2,7 +2,7 @@
 
 Pergunta: três testes caíram na suíte inteira e passaram isolados 3 de 3. Qual ponto de espera de cada um estoura, e qual atraso injetado nesse ponto o derruba em 3 de 3 sem carga? Alimenta a T11 da 2.9.1 (REQ-GAT-5: a prova é o atraso injetado; carga artificial só ajuda a achar a causa).
 
-Estado deste documento: FASE A (atraso injetado, sem carga artificial, outros agentes testando na máquina). A fase B (20 voltas de cada arquivo sob carga artificial, com a mensagem de cada queda) não rodou: as colunas "quedas em 20" e a linha final `testes da T11` entram depois dela.
+Estado deste documento: fechado com a FASE A (atraso injetado, sem carga artificial, outros agentes testando na máquina). A fase B (20 voltas de cada arquivo sob carga artificial) NÃO rodou, por decisão de 2026-12-29 (desvio da T0c): o atraso injetado já é a prova que o REQ-GAT-5 pede, e a fase B só diria com que frequência cada teste cai. Por isso "quedas em 20" fica sem número.
 
 ## Método
 
@@ -36,7 +36,7 @@ Mensagens da asserção (as 3 aparecem conforme o ponto):
 
 Menor atraso (todas as leituras, 3 voltas por valor): 1,2 s ⇒ 0 quedas em 3; 1,45 s ⇒ 3 de 3 voltas com queda (2 ou 3 dos casos); 1,5 s ⇒ os 3 casos caem em 3 de 3 voltas. Sem atraso: 3 casos passam. Causa: leitura única de `ps` acima de 1500 ms vira tabela nula; a reserva não muda e o teste conta uma leitura a menos ou a mais. Prazo de parede decide o resultado.
 
-Quedas em 20 sob carga: fase B.
+Quedas em 20 sob carga: não medido (a fase B não rodou).
 
 ## Teste 2: `encerrar-comum-o-primeiro-da-pr` (`encerrar-acerto.test.mjs`)
 
@@ -53,7 +53,7 @@ Mensagem da asserção (a de `passou`, que imprime a resposta do hook): `{"decis
 
 `git rev-parse` do início não derruba (7 s, 0 de 1): corre antes do orçamento. Causa: 3 prazos de parede curtos e 1 orçamento somado que contam o tempo de um processo externo que pode demorar sob carga; a asserção é a de "passou", e cai com uma resposta de recusa por tempo, não por regra. Sem atraso: passa.
 
-Quedas em 20 sob carga: fase B.
+Quedas em 20 sob carga: não medido (a fase B não rodou).
 
 ## Teste 3: o dos sinais (`concluir-rapidos.test.mjs`, `rodarRapidos: SIGTERM e SIGINT ...`)
 
@@ -65,9 +65,9 @@ A linha 659 é a de abertura do caso, não de uma asserção: o relato da queda 
 | (b) tratador de sinal lento | `o processo sai pelo sinal` | 8000 ms | 7800 ms ⇒ 0 de 3 |
 | (c) grupo some depois do sinal | `o grupo do comando morreu (SIGTERM)` ou `(SIGINT)` | não injetável sem mudar o produto; medido 2 ms contra 4000 ms | |
 
-Causa mais provável de uma queda na suíte inteira: (a), o arranque do filho (medido 32 ms sem carga; precisaria de 125 vezes isso). (b) e (c) pedem mais de 3000 vezes a medida. A fase B diz qual delas caiu sob carga.
+Causa mais provável de uma queda na suíte inteira: (a), o arranque do filho (medido 32 ms sem carga; precisaria de 125 vezes isso). (b) e (c) pedem mais de 3000 vezes a medida. Medido depois, em 2026-12-29, no macOS: há um 4º ponto, no produto. Os ouvintes de SIGINT e SIGTERM só eram registrados depois do `spawn`; com o `process.on` atrasado em 100 ms, o grupo sobrevive em 3 de 3. Que essa seja a causa no CI Linux é suposto.
 
-Quedas em 20 sob carga: fase B.
+Quedas em 20 sob carga: não medido (a fase B não rodou).
 
 ## Achado fora dos 3 testes: `processoVivo` de `gate-restauro.test.mjs`
 
@@ -75,10 +75,12 @@ Quedas em 20 sob carga: fase B.
 
 ## Critério de desistência
 
-Fase A, por teste: os três têm atraso injetado que os derruba em 3 de 3 (teste 1: 1,5 s em `ps`; teste 2: 3,0 s em `gh`, 1,0 s em `git`, 5,8 s no orçamento; teste 3: 4000 ms no arranque, 8000 ms no sinal). Nenhum sai da T11 por desistência. A decisão final espera a fase B e a linha `testes da T11`.
+Fase A, por teste: os três têm atraso injetado que os derruba em 3 de 3 (teste 1: 1,5 s em `ps`; teste 2: 3,0 s em `gh`, 1,0 s em `git`, 5,8 s no orçamento; teste 3: 4000 ms no arranque, 8000 ms no sinal). Nenhum sai da T11 por desistência. O teste 3 e o defeito do produto são da T11; os testes 1 e 2 e o `processoVivo` de `gate-restauro.test.mjs` são da T16, criada na divisão da T11.
 
 ## Não medido
 
-- Quedas em 20 sob carga e a mensagem de cada uma (fase B).
+- Quedas em 20 sob carga e a mensagem de cada uma: a fase B não rodou.
 - Teste 3, ponto (c): sem injeção possível sem mudar o produto.
 - Linux: os testes leem `ps`, git e sinais; a macOS desta medição não prova o limiar no CI.
+
+testes da T11: concluir-rapidos.test.mjs; e, na T16: posse-ps-lento.test.mjs, encerrar-acerto.test.mjs, gate-restauro.test.mjs
