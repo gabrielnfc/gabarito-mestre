@@ -93,15 +93,31 @@ function git(cwd, args) {
 const limpoCaminho = (s) => String(s).replace(/[^\p{L}\p{N}._:/\- ]/gu, '?').slice(0, 200);
 
 /**
+ * A pasta git do checkout lida por ARQUIVO, sem rodar o git: `.git` pasta é ela mesma; `.git` arquivo traz `gitdir: <caminho>`, absoluto ou relativo (`worktree.useRelativePaths`), resolvido a partir da raiz do checkout.
+ * `null` se `.git` não existe, não dá para ler ou o arquivo não traz `gitdir:`. Nunca lança. É o único leitor do ponteiro `gitdir:` do checkout: `principalPorArquivo` e `branchPorArquivo` usam só ele.
+ */
+function gitDirPorArquivo(raiz) {
+  try {
+    const pontoGit = join(raiz, '.git');
+    if (!statSync(pontoGit).isFile()) return pontoGit;
+    const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(pontoGit, 'utf8'));
+    return m === null ? null : resolve(raiz, m[1].trim());
+  } catch {
+    return null;
+  }
+}
+
+/**
  * A raiz do checkout PRINCIPAL lida por arquivo: `raiz` com `.git` pasta é ela mesma; com `.git` arquivo (worktree ou checkout secundário) é a pasta de cima do `commondir` do gitdir dele.
  * Sem rodar o git (o `raizPrincipal` roda); `.git` ausente ou ilegível ⇒ `raiz`.
  */
 function principalPorArquivo(raiz) {
   try {
-    const gitDir = resolve(raiz, /^gitdir:\s*(.+)$/m.exec(readFileSync(join(raiz, '.git'), 'utf8'))[1]);
+    const gitDir = gitDirPorArquivo(raiz);
+    if (gitDir === null) return raiz; // `.git` ausente, ilegível ou sem `gitdir:`
     return dirname(resolve(gitDir, readFileSync(join(gitDir, 'commondir'), 'utf8').trim()));
   } catch {
-    return raiz; // `.git` é pasta (o próprio principal) ou não dá para ler
+    return raiz; // `.git` é pasta (o próprio principal, sem `commondir`) ou o `commondir` não dá para ler
   }
 }
 
@@ -418,16 +434,14 @@ function branchDoGit(raiz) {
   return { parado: `o git saiu com ${r.status ?? r.signal}${texto === '' ? '' : `: ${curto(texto, 80)}`}` };
 }
 
-/** A branch do checkout lida do arquivo `HEAD` (o `.git` da pasta, ou o que o ponteiro `gitdir:` aponta), sem rodar o git; `null` se não der para ler ou se o HEAD está solto. */
+/**
+ * A branch do checkout lida do arquivo `HEAD` da pasta git (`gitDirPorArquivo`), sem rodar o git; `null` se não der para ler ou se o HEAD está solto.
+ * Limite: repositório reftable (o `HEAD` traz `ref: refs/heads/.invalid`) não casa nenhuma entrega, e com o git parado o Stop sai mudo (no formato files ele avisa a causa).
+ */
 function branchPorArquivo(raiz) {
   try {
-    const pontoGit = join(raiz, '.git');
-    let gitDir = pontoGit;
-    if (statSync(pontoGit).isFile()) {
-      const m = /^gitdir:\s*(.+)$/m.exec(readFileSync(pontoGit, 'utf8'));
-      if (m === null) return null;
-      gitDir = resolve(raiz, m[1].trim());
-    }
+    const gitDir = gitDirPorArquivo(raiz);
+    if (gitDir === null) return null;
     const h = /^ref: refs\/heads\/(.+)$/m.exec(readFileSync(join(gitDir, 'HEAD'), 'utf8'));
     return h === null ? null : h[1].trim();
   } catch {
