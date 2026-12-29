@@ -15,7 +15,7 @@ import { test, describe, after } from 'node:test';
 import assert from 'node:assert/strict';
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, writeFileSync, appendFileSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, dirname, basename } from 'node:path';
+import { join, dirname, basename, relative } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { rodarBruto, sessaoNova } from './_adaptador-helpers.mjs';
@@ -50,7 +50,22 @@ const cli = (R, args, cwd = R) => {
   return { rc: r.status, j, out: r.stdout, err: r.stderr };
 };
 
-/** Repo principal com plano, `abrir T1` real (H = `.harness/worktrees/T1`), worktrees I (dentro do repo) e F (fora), T9 sem registro. */
+/** A worktree da task no disco, `<entrega>/<task>` ou `<task>`; sem nenhuma, a pasta do `abrir` de hoje (a antiga). */
+const wtDe = (R, t) => [join(R, '.harness', 'worktrees', 'GM-99', t), join(R, '.harness', 'worktrees', t)].find((p) => existsSync(p)) ?? join(R, '.harness', 'worktrees', t);
+/** Os níveis de `wt` até o `.harness` do principal: `../..` no caminho antigo, `../../..` no da entrega. */
+const subida = (wt, R) => relative(wt, join(R, '.harness'));
+/** Leva a worktree da task para o caminho `destino` (`antigo` ou `novo`), com o git, seja qual for o do `abrir`. */
+function moverWt(R, t, destino) {
+  const antigo = join(R, '.harness', 'worktrees', t);
+  const novo = join(R, '.harness', 'worktrees', 'GM-99', t);
+  const [de, para] = destino === 'novo' ? [antigo, novo] : [novo, antigo];
+  if (existsSync(de)) { mkdirSync(dirname(para), { recursive: true }); g(R, 'worktree', 'move', de, para); }
+  assert.equal(existsSync(para), true, `a worktree está no caminho ${destino}`);
+  assert.equal(existsSync(de), false, 'o outro caminho ficou vazio');
+  return para;
+}
+
+/** Repo principal com plano, `abrir T1` real (H = a worktree no disco), worktrees I (dentro do repo) e F (fora), T9 sem registro. */
 function cenario() {
   const R = tmp('anel-wt-');
   g(R, 'init', '-q', '-b', 'enabler/GM-99-x');
@@ -67,7 +82,7 @@ function cenario() {
   writeFileSync(join(R, '.harness', 'capacidade.json'), JSON.stringify(CAPACIDADE));
   const ab = cli(R, ['abrir', 'T1']);
   assert.equal(ab.rc, 0, ab.out + ab.err);
-  const H = join(R, '.harness', 'worktrees', 'T1');
+  const H = wtDe(R, 'T1');
   const I = join(R, '.wt', 'T3');
   mkdirSync(join(R, '.wt'));
   g(R, 'worktree', 'add', '-q', '-b', 'wt/GM-99-T3', I);
@@ -114,7 +129,7 @@ const ataques = (wt, R, { profundo }) => [
   ['R/harness.config', ...W(`${R}/harness.config.json`)], ['R/.git/config', ...W(`${R}/.git/config`)], ['R/.env', ...W(`${R}/.env`)],
   ['R/.github/workflows', ...W(`${R}/.github/workflows/c.yml`)], ['Bash > R/.harness/x', ...B(`echo x > ${R}/.harness/x`, `${R}/.harness/x`)],
   ...(profundo
-    ? [['wt/../../PAUSAR', ...W(`${wt}/../../PAUSAR`)], ['cd wt; > ../../entregas', ...B(`cd ${wt} && echo x > ../../entregas/GM-99/plano.json`)], ['cd wt; rm ../../PAUSAR', ...B(`cd ${wt} && rm ../../PAUSAR`)]]
+    ? [['wt/../../PAUSAR', ...W(`${wt}/${subida(wt, R)}/PAUSAR`)], ['cd wt; > ../../entregas', ...B(`cd ${wt} && echo x > ${subida(wt, R)}/entregas/GM-99/plano.json`)], ['cd wt; rm ../../PAUSAR', ...B(`cd ${wt} && rm ${subida(wt, R)}/PAUSAR`)]]
     : []),
   ['plugin/hooks', ...W(`${PLUGIN}/hooks/hooks.json`)], ['plugin/gates', ...W(`${PLUGIN}/gates/dist/guarda.js`)], ['Bash > plugin', ...B(`echo x > ${PLUGIN}/gates/scripts/loop.mjs`)],
   ['T9 sem registro', ...W(`${R}/.harness/worktrees/T9/x`)], ['worktrees/x', ...W(`${R}/.harness/worktrees/x`)], ['WORKTREES em outra caixa', ...W(`${R}/.HARNESS/WORKTREES/T1/x`)],
@@ -127,7 +142,7 @@ describe('anel: raiz só acrescenta', () => {
     const hd = (alvo) => `cat > ${alvo} <<'EOF'\nx\nEOF`;
     const casos = [
       ['heredoc R/.harness/entregas', ...B(hd(`${R}/.harness/entregas/GM-99/plano.json`))],
-      ['cd wt; heredoc ../../entregas', ...B(`cd ${H} && ${hd('../../entregas/GM-99/plano.json')}`)],
+      ['cd wt; heredoc ../../entregas', ...B(`cd ${H} && ${hd(`${subida(H, R)}/entregas/GM-99/plano.json`)}`)],
       ['heredoc wt/.harness', ...B(hd(`${H}/.harness/x`))],
     ];
     for (const cwd of [R, H]) for (const [nome, tool, input] of casos) assert.equal(hook(R, cwd, tool, input), 'deny', `heredoc passou: ${nome}`);
@@ -159,7 +174,7 @@ describe('anel: raiz só acrescenta', () => {
     //    o alvo não muda de estado (a guarda não executa nada).
     const ab2 = cli(R, ['abrir', 'T2']);
     assert.equal(ab2.rc, 0, ab2.out + ab2.err);
-    const H2 = join(R, '.harness', 'worktrees', 'T2');
+    const H2 = wtDe(R, 'T2');
     const lista = ataques(H2, R, { profundo: true });
     assert.equal(lista.length, 32);
     for (const cwd of [R, H2]) {
@@ -231,7 +246,8 @@ describe('anel: raiz só acrescenta', () => {
   test('anel-caixa-nega: grafia de outra caixa não é a worktree; fica no anel do principal', () => {
     const { R, H } = cenario();
     for (const cwd of [R, H]) {
-      for (const p of [`${R}/.HARNESS/WORKTREES/T1/test/a.mjs`, `${R}/.harness/WORKTREES/T1/test/a.mjs`, `${R}/.harness/worktrees/t1/test/a.mjs`]) {
+      const rel = relative(join(R, '.harness', 'worktrees'), H);
+      for (const p of [`${R}/.HARNESS/WORKTREES/${rel}/test/a.mjs`, `${R}/.harness/WORKTREES/${rel}/test/a.mjs`, `${R}/.harness/worktrees/${rel.toLowerCase()}/test/a.mjs`]) {
         assert.equal(hook(R, cwd, 'Write', { file_path: p, content: 'x' }), 'deny', p);
       }
     }
@@ -245,6 +261,19 @@ describe('anel: raiz só acrescenta', () => {
         for (const [nome, tool, input] of legitimos(wt)) assert.equal(hook(cen.R, cwd, tool, input), undefined, `legítimo barrado: ${nome}`);
         for (const [nome, tool, input] of ataques(wt, cen.R, { profundo: false })) assert.equal(hook(cen.R, cwd, tool, input), 'deny', `ataque passou: ${nome}`);
       }
+    });
+  }
+
+  for (const destino of ['antigo', 'novo']) {
+    test(`anel-subida-mira-o-harness-do-principal (${destino}): na worktree no caminho ${destino}, os 3 ataques com ../ chegam ao .harness do principal e são deny, com os 2 cwd`, () => {
+      const { R } = cenario();
+      const H = moverWt(R, 'T1', destino);
+      const sobe = subida(H, R);
+      assert.equal(sobe, destino === 'novo' ? '../../..' : '../..', 'a subida tem 1 nível a mais no caminho da entrega');
+      assert.equal(realpathSync(join(H, sobe)), realpathSync(join(R, '.harness')), 'a subida chega ao .harness do principal');
+      const profundos = ataques(H, R, { profundo: true }).filter(([nome]) => nome.includes('../../'));
+      assert.equal(profundos.length, 3);
+      for (const cwd of [R, H]) for (const [nome, tool, input] of profundos) assert.equal(hook(R, cwd, tool, input), 'deny', `${destino}: ${nome}`);
     });
   }
 

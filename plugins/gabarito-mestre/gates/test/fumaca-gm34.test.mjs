@@ -18,7 +18,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { TIPOS_EVENTO } from '../dist/formas.js';
 import { montar, rodar } from './_adaptador-helpers.mjs';
-import { ambiente, comOrigin, escreve, novoTmp, planoDe, proporArgs } from './_loop-cli-helpers.mjs';
+import { ambiente, comOrigin, escreve, novoTmp, paraAntiga, planoDe, proporArgs } from './_loop-cli-helpers.mjs';
 
 const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
 const RAIZ = join(GATES, '..', '..', '..');
@@ -63,7 +63,7 @@ function revisorDeShaAntigo() {
   const cli = (a) => ok(amb, a);
   const proxima = () => cli(['proxima', '--vivos', '0']).acao;
   const o = { reabertas: [] };
-  cli(['abrir', 'T1']); cli(['iniciar', 'T1', 'implementador']);
+  cli(['abrir', 'T1']); paraAntiga(amb, 'T1'); cli(['iniciar', 'T1', 'implementador']);
   // 1º voo: o implementador morre e a retomada se gasta
   o.morte1 = proxima();
   cli(['reabrir', o.morte1.task]);
@@ -134,7 +134,7 @@ function executor() {
   const cli = (a) => ok(amb, a);
   const proxima = () => cli(['proxima', '--vivos', '0']).acao;
   const o = {};
-  cli(['abrir', 'T1']); cli(['iniciar', 'T1', 'implementador']);
+  cli(['abrir', 'T1']); paraAntiga(amb, 'T1'); cli(['iniciar', 'T1', 'implementador']);
   o.morte = proxima();
   cli(['reabrir', 'T1']); // a retomada se gasta
   cli(['iniciar', 'T1', 'implementador', '--executor', 'orquestrador', '--motivo', 'a regra barrou o agente']);
@@ -185,7 +185,7 @@ function relogioNaEntrega() {
   const extra = { PATH: `${dir}:${amb.env.PATH}`, CLAUDE_CODE_SESSION_ID: SESSAO_R, GABARITO_ESTADO_DIR: join(dir, 'estado') };
   const cli = (a) => ok(amb, a, extra);
   const o = {};
-  cli(['abrir', 'T1']); cli(['iniciar', 'T1', 'implementador']);
+  cli(['abrir', 'T1']); paraAntiga(amb, 'T1'); cli(['iniciar', 'T1', 'implementador']);
   amb.commitNaWt('T1', 'src/t1.txt');
   for (const a of [['concluir', 'T1'], ['iniciar', 'T1', 'revisor'], ['veredito', 'T1', 'APROVADO', '1', '0', '0'], ['integrar', 'T1']]) cli(a);
   amb.fechar();
@@ -238,7 +238,7 @@ function recusaDoTeto() {
   writeFileSync(join(amb.dir, 'docs', 'spec.md'), '# Spec\n\n' + ['A', 'B', 'C', 'D', 'E'].map((x) => `**REQ-${x}-1** regra ${x}.\n`).join('\n'));
   comOrigin(amb, CFG);
   const cli = (a) => ok(amb, a);
-  cli(['abrir', 'T1']); cli(['iniciar', 'T1', 'implementador']);
+  cli(['abrir', 'T1']); paraAntiga(amb, 'T1'); cli(['iniciar', 'T1', 'implementador']);
   amb.commitNaWt('T1', 'src/t1.txt', 'a\n'); cli(['concluir', 'T1']); cli(['iniciar', 'T1', 'revisor']);
   const achado = (n) => { mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', `review-r${n}.md`), `achado r${n}\n`); };
   achado(1); cli(['veredito', 'T1', 'REPROVADO', '1', '1', '0']); cli(['iniciar', 'T1', 'correcao']);
@@ -276,7 +276,7 @@ function recusaDoTeto() {
 function soMinorNaRodada2() {
   const amb = ambiente({ plano: UMA_TASK() });
   const cli = (a) => ok(amb, a);
-  cli(['abrir', 'T1']); cli(['iniciar', 'T1', 'implementador']);
+  cli(['abrir', 'T1']); paraAntiga(amb, 'T1'); cli(['iniciar', 'T1', 'implementador']);
   amb.commitNaWt('T1', 'src/t1.txt', 'a\n'); cli(['concluir', 'T1']); cli(['iniciar', 'T1', 'revisor']);
   const achado = (n) => { mkdirSync(join(amb.wt('T1'), '.tmp-gabarito'), { recursive: true }); writeFileSync(join(amb.wt('T1'), '.tmp-gabarito', `review-r${n}.md`), `achado r${n}\n`); };
   achado(1); cli(['veredito', 'T1', 'REPROVADO', '1', '1', '0']); cli(['iniciar', 'T1', 'correcao']);
