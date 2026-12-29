@@ -12,7 +12,7 @@ import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { spawnSync, execFileSync } from 'node:child_process';
 import * as diario from '../dist/diario.js';
-import { entregaPublicada, raizDoDiario, dirDoPlanoPorArquivo, principalCarregaEntrega } from '../dist/guarda.js';
+import { entregaPublicada, raizDoDiario, dirDoPlanoPorArquivo, principalCarregaEntrega, lugaresDaEntrega } from '../dist/guarda.js';
 import { AQUI, CONFIG_PADRAO, ambiente, g, novoTmp } from './_loop-cli-helpers.mjs';
 import { rodarBruto } from './_adaptador-helpers.mjs';
 import { prazoDoGit } from '../scripts/stop-loop.mjs';
@@ -1126,6 +1126,18 @@ describe('o checkout da sessão é o candidato: reftable e checkout movido', () 
     assert.equal(chamadas(registro).filter((l) => /(^| )worktree( |$)/.test(l)).length, 0, 'sem prazo, o worktree list não se pergunta');
   });
 
+  test('reftable-git-lento-plano-so-em-b: com o git a 0,15 e a 0,3 s por chamada e o plano só em B, o Stop pergunta o worktree list com o prazo que resta (só 1 pergunta, não 4) e decide pelo plano de B, como a 2.9.0', comReftable, () => {
+    for (const lento of [0.15, 0.3]) {
+      const c = cena({ plano: 'sec', emVoo: true, reftable: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+      const registro = novoRegistro();
+      const bin = gitFalso({ registro, lento });
+      const r = stop(c, { extra: { PATH: `${bin}:${FERR}:${c.amb.env.PATH}` }, timeout: 20_000 });
+      assert.equal(r.json?.decision, 'block', `git a ${lento} s: ${r.stdout}`);
+      assert.match(r.json.reason, /despache TB2 \(implementador\)/);
+      assert.equal(chamadas(registro).filter((l) => /(^| )worktree( |$)/.test(l)).length, 1, `git a ${lento} s: a lista dos checkouts foi pedida 1 vez`);
+    }
+  });
+
   test('checkout-movido-a-mao: B movido sem `git worktree repair` (o registro aponta a pasta antiga): o Stop acha o plano de B, e a guarda também, porque o checkout da sessão é o candidato', () => {
     const c = movida(cena({ plano: 'sec', emVoo: false, eventos: PR_DA_SPEC_R2 }));
     assert.equal(existsSync(join(c.principal, '.git', 'worktrees', 'b', 'gitdir')), true);
@@ -1397,11 +1409,15 @@ describe('linha 1 da tabela: o principal carrega a entrega, o plano é o da raiz
     assert.match(comGitFalso(fora).r.json.reason, /despache TB2/);
   });
 
-  test('principal-ganha-o-plano: o principal carrega, a raiz sem plano e o plano só em B ⇒ nenhum plano se lê (a 2.9.0 lia a raiz), e o Stop não decide pelo de B', () => {
+  test('principal-ganha-o-plano: o principal carrega, a raiz sem plano e o plano só em B ⇒ nenhum plano se lê, e o Stop e o relógio AVISAM (nunca mudos): onde está o plano e o que fazer (a 2.9.0 só decidia na sessão de B, que lia o próprio checkout)', () => {
     const c = cena({ plano: 'sec', principalNaEntrega: true });
     const r = stop(c);
-    mudo(r); // a raiz sem plano é "sem loop" como na 2.9.0: sem aviso de "nenhum plano lido"
-    assert.doesNotMatch(relogio(c).json?.linhas?.join('\n') ?? '', /TB2/);
+    assert.equal(r.rc, 0, r.stderr);
+    assert.equal(r.json?.decision, undefined, 'não decide pelo plano de B');
+    assert.match(r.json?.systemMessage ?? '', /o plano da entrega GM-10 não está na raiz principal: nenhum plano lido; abra a sessão nesse checkout ou leve o plano à raiz principal \(está em .*b em enabler\/GM-10-b/);
+    const rl = relogio(c).json;
+    assert.match(rl?.linhas?.join('\n') ?? '', /não está na raiz principal: nenhum plano lido/, 'o relógio avisa também');
+    assert.doesNotMatch(rl.linhas.join('\n'), /despachar TB2/);
   });
 
   test('principal-ganha-o-plano: com o HEAD do principal provado (files, na main) mas um registro que o arquivo não confere (.invalid) e a raiz sem plano, o git diz onde está o plano: o de B, 1 worktree list', () => {
@@ -1556,5 +1572,434 @@ describe('o checkout da própria sessão em HEAD solto é não conferido', () =>
     const vista = dirDoPlanoPorArquivo(d.principal, 'GM-10', true, null);
     assert.equal(vista.inconferidos, 0, 'o HEAD solto de outra sessão não carrega nada e não é dúvida');
     assert.equal(vista.duvida, false);
+  });
+});
+
+// ───────────────────────────────────────────────────────────────────────────── c2 r1: as duas invariantes (A: publicada só com prova; B: Stop e relógio nunca mudos com o plano noutro checkout)
+
+const gravaPlano = (raiz, p = PLANO_B) => {
+  mkdirSync(join(raiz, '.harness', 'entregas', 'GM-10'), { recursive: true });
+  writeFileSync(join(raiz, '.harness', 'entregas', 'GM-10', 'plano.json'), JSON.stringify(p));
+};
+/** Um rebase de verdade parado por conflito em `b`: o HEAD dele fica solto (sem branch). */
+function rebaseParado(b) {
+  writeFileSync(join(b, 'conflito.txt'), '1\n');
+  g(b, 'add', 'conflito.txt');
+  g(b, 'commit', '-q', '-m', 'b1');
+  g(b, 'checkout', '-q', '-b', 'rival', 'HEAD~1');
+  writeFileSync(join(b, 'conflito.txt'), '2\n');
+  g(b, 'add', 'conflito.txt');
+  g(b, 'commit', '-q', '-m', 'r1');
+  g(b, 'checkout', '-q', 'enabler/GM-10-b');
+  spawnSync('git', ['-C', b, 'rebase', '-q', 'rival'], { encoding: 'utf8' });
+  assert.equal(spawnSync('git', ['-C', b, 'symbolic-ref', '-q', 'HEAD'], { encoding: 'utf8' }).status !== 0, true, 'o rebase parou: o HEAD de B está solto');
+}
+const registroDe = (c, nome = 'b') => join(c.principal, '.git', 'worktrees', nome);
+const PUB = (c, de = c.principal) => entregaPublicada(de, 'GM-10', 'S1');
+
+describe('invariante A: a entrega só é publicada com prova de que não há outro lugar com o plano', () => {
+  const sobRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const SEM_PLANO = { plano: 'nenhum', emVoo: false, eventos: PR_DA_SPEC_R2 };
+
+  test('publicada-so-com-prova: o controle: sem plano em lugar nenhum e todo registro conferido (B normal, uma worktree de task sem a pasta) os fatos publicam, vista da principal e de B e da worktree', () => {
+    const c = cena({ ...SEM_PLANO, outros: [{ branch: 'wt/GM-10-T1' }] });
+    assert.equal(PUB(c), true);
+    assert.equal(PUB(c, c.b), true);
+    assert.equal(PUB(c, c.extras[0]), true);
+  });
+
+  test('publicada-so-com-prova: o rebase parado de verdade em B (HEAD solto), sem plano nem pasta em lugar nenhum ⇒ false: o que o rebase deixou na pasta não diz o que a branch tem', () => {
+    const c = cena(SEM_PLANO);
+    rebaseParado(c.b);
+    assert.equal(PUB(c), false);
+    assert.equal(PUB(c, c.b), false, 'nem pela sessão do próprio B');
+  });
+
+  test('publicada-so-com-prova: B com o HEAD do registro em refs/heads/.invalid (reftable), sem plano em lugar nenhum ⇒ false', () => {
+    const c = cena(SEM_PLANO);
+    writeFileSync(join(registroDe(c), 'HEAD'), 'ref: refs/heads/.invalid\n');
+    assert.equal(PUB(c), false);
+  });
+
+  test('publicada-so-com-prova: registro sem o `gitdir` e registro sem o `HEAD` ⇒ false cada um (não conferido, nunca ausente)', () => {
+    const a = cena(SEM_PLANO);
+    rmSync(join(registroDe(a), 'gitdir'));
+    assert.equal(PUB(a), false, 'sem gitdir');
+    const b = cena(SEM_PLANO);
+    rmSync(join(registroDe(b), 'HEAD'));
+    assert.equal(PUB(b), false, 'sem HEAD');
+  });
+
+  test('publicada-so-com-prova: registro com o HEAD maior que o limite ⇒ false (ilegível, nunca ausente)', () => {
+    const c = cena(SEM_PLANO);
+    assert.equal(lugaresDaEntrega(c.principal, 'GM-10', null).naoConferido, false, 'o controle: B normal é conferido');
+    writeFileSync(join(registroDe(c), 'HEAD'), `ref: refs/heads/enabler/GM-10-b\n${'x'.repeat(5000)}`);
+    assert.equal(PUB(c), false);
+    assert.equal(lugaresDaEntrega(c.principal, 'GM-10', null).naoConferido, true);
+  });
+
+  test('publicada-so-com-prova: o que cada registro que não se confere diz a `lugaresDaEntrega` (a função, sem a regra da publicada na frente): sem gitdir, .invalid, HEAD solto e a sessão fora do registro', () => {
+    const sem = cena(SEM_PLANO);
+    rmSync(join(registroDe(sem), 'gitdir'));
+    assert.equal(lugaresDaEntrega(sem.principal, 'GM-10', null).naoConferido, true, 'sem gitdir');
+    const inv = cena(SEM_PLANO);
+    writeFileSync(join(registroDe(inv), 'HEAD'), 'ref: refs/heads/.invalid\n');
+    assert.equal(lugaresDaEntrega(inv.principal, 'GM-10', null).naoConferido, true, '.invalid');
+    const solto = cena(SEM_PLANO);
+    g(solto.b, 'checkout', '-q', '--detach');
+    assert.equal(lugaresDaEntrega(solto.principal, 'GM-10', null).naoConferido, true, 'HEAD solto');
+    const fora = cena(SEM_PLANO);
+    rmSync(registroDe(fora), { recursive: true, force: true });
+    assert.equal(lugaresDaEntrega(fora.principal, 'GM-10', fora.b).naoConferido, true, 'a sessão em checkout que o registro não lista');
+    const dentro = cena(SEM_PLANO);
+    assert.deepEqual(lugaresDaEntrega(dentro.principal, 'GM-10', dentro.b), { lugares: [{ caminho: dentro.b, branch: 'enabler/GM-10-b', pasta: 'ausente', plano: 'ausente' }], naoConferido: false }, 'o controle: a sessão no registro, conferida');
+  });
+
+  test('publicada-so-com-prova: o registro das worktrees que não abre (sem permissão) ⇒ false', { skip: sobRoot }, () => {
+    const c = cena(SEM_PLANO);
+    const reg = join(c.principal, '.git', 'worktrees');
+    chmodSync(reg, 0o000);
+    try {
+      assert.equal(PUB(c), false);
+      assert.equal(lugaresDaEntrega(c.principal, 'GM-10', null).naoConferido, true, 'o registro que não abre é não conferido, nunca "sem lugar nenhum"');
+    } finally { chmodSync(reg, 0o755); }
+  });
+
+  test('publicada-so-com-prova: B movido à mão (o registro aponta a pasta que não existe mais) visto da principal ⇒ false; a sessão do próprio B prova o próprio checkout e os fatos publicam', () => {
+    const c = cena(SEM_PLANO);
+    const novo = join(novoTmp('t13-mov-'), 'b-movida');
+    renameSync(c.b, novo);
+    assert.equal(PUB(c), false, 'a pasta do registro sumiu: movida ou apagada não se distingue');
+    assert.equal(PUB(c, novo), true, 'a sessão de B é o candidato e não há pasta da entrega nele');
+  });
+
+  test('publicada-so-com-prova: a sessão em checkout que o registro não lista ⇒ false', () => {
+    const c = cena(SEM_PLANO);
+    rmSync(registroDe(c), { recursive: true, force: true });
+    assert.equal(PUB(c, c.b), false);
+  });
+
+  test('publicada-so-com-prova: a worktree de uma task com a pasta da entrega (sem plano) ⇒ false; sem a pasta, true', () => {
+    const c = cena({ ...SEM_PLANO, outros: [{ branch: 'wt/GM-10-T1' }] });
+    mkdirSync(join(c.extras[0], '.harness', 'entregas', 'GM-10'), { recursive: true });
+    assert.equal(PUB(c), false);
+    assert.equal(PUB(c, c.extras[0]), false, 'e pela própria sessão da worktree');
+  });
+
+  test('publicada-so-com-prova: o checkout da sessão com a pasta da entrega ⇒ false (um checkout só, como o controle com true)', () => {
+    const c = cena(SEM_PLANO);
+    assert.equal(PUB(c, c.b), true, 'sem a pasta');
+    mkdirSync(c.pastaB, { recursive: true });
+    assert.equal(PUB(c, c.b), false, 'com a pasta');
+  });
+
+  test('publicada-so-com-prova: a pasta da entrega que não abre num checkout registrado (sem permissão) ⇒ false, nunca ausente', { skip: sobRoot }, () => {
+    const c = cena({ ...SEM_PLANO, outros: [{ branch: 'wt/GM-10-T1' }] });
+    mkdirSync(join(c.extras[0], '.harness', 'entregas', 'GM-10'), { recursive: true });
+    chmodSync(join(c.extras[0], '.harness', 'entregas'), 0o000);
+    try { assert.equal(PUB(c), false); } finally { chmodSync(join(c.extras[0], '.harness', 'entregas'), 0o755); }
+  });
+
+  test('publicada-so-com-prova: o plano ACHADO (na raiz) com todas as tasks integradas publica mesmo com um rebase parado em B e uma pasta em outra worktree: a prova só se pede sem plano achado', () => {
+    const c = cena({ plano: 'raiz', emVoo: false, eventos: [...PR_DA_SPEC_R2, ...INTEGRADA('T1'), ...INTEGRADA('TR2')], outros: [{ branch: 'wt/GM-10-T1' }] });
+    mkdirSync(join(c.extras[0], '.harness', 'entregas', 'GM-10'), { recursive: true });
+    rebaseParado(c.b);
+    assert.equal(PUB(c), true);
+  });
+
+  test('publicada-so-com-prova: sonda E da review: o rebase parado em B, a principal em main, o PR da spec mesclado, o plano na worktree da task (sessão nela) ⇒ false e o Stop dá block; em C também', () => {
+    const c = cena({ plano: 'nenhum', emVoo: true, eventos: PR_DA_SPEC_R2, outros: [{ branch: 'wt/GM-10-T1' }, { branch: 'enabler/GM-10-c' }] });
+    gravaPlano(c.extras[0]);
+    rebaseParado(c.b);
+    assert.equal(PUB(c, c.extras[0]), false);
+    assert.equal(PUB(c, c.extras[1]), false, 'a sessão em C');
+    assert.equal(PUB(c), false);
+    const r = stop(c, { cwd: c.extras[0], projeto: c.extras[0] });
+    assert.equal(r.json?.decision, 'block', `${r.stdout} ${r.stderr}`);
+  });
+
+  test('publicada-so-com-prova: sonda D da review: o plano só na worktree da task (sessão nela) e o PR mesclado ⇒ false e o Stop dá block', () => {
+    const c = cena({ plano: 'nenhum', emVoo: true, eventos: PR_DA_SPEC_R2, outros: [{ branch: 'wt/GM-10-T1' }] });
+    gravaPlano(c.extras[0]);
+    assert.equal(PUB(c, c.extras[0]), false);
+    assert.equal(PUB(c), false, 'nem pela principal');
+    const r = stop(c, { cwd: c.extras[0], projeto: c.extras[0] });
+    assert.equal(r.json?.decision, 'block', `${r.stdout} ${r.stderr}`);
+  });
+
+  test('publicada-so-com-prova: entrega.encerrada no diário decide sozinha, com rebase parado e plano em outra worktree', () => {
+    const c = cena({ plano: 'nenhum', emVoo: false, eventos: ENCERRADA, outros: [{ branch: 'wt/GM-10-T1' }] });
+    gravaPlano(c.extras[0]);
+    rebaseParado(c.b);
+    assert.equal(PUB(c), true);
+  });
+});
+
+describe('invariante B: o Stop e o relógio nunca mudos com o plano noutro checkout', () => {
+  const sobRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const comReftable = { skip: !reftableDisponivel() && 'o git desta máquina não faz repositório reftable' };
+  const AVISO = /o plano da entrega GM-10 não está na raiz principal: nenhum plano lido; abra a sessão nesse checkout ou leve o plano à raiz principal \(está em /;
+
+  test('plano-em-outro-checkout: o plano só na worktree de uma task (a principal na entrega, a sessão nela) ⇒ o Stop e o relógio avisam onde ele está', () => {
+    const c = cena({ plano: 'nenhum', principalNaEntrega: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+    gravaPlano(c.extras[0]);
+    const r = stop(c, { cwd: c.principal, projeto: c.principal });
+    assert.equal(r.json?.decision, undefined, r.stdout);
+    assert.match(r.json?.systemMessage ?? '', AVISO);
+    assert.match(r.json.systemMessage, /wt\/GM-10-T1/, 'diz em que branch está');
+    const rl = relogio(c, { cwd: c.principal, projeto: c.principal }).json;
+    assert.match(rl?.linhas?.join('\n') ?? '', AVISO);
+  });
+
+  test('plano-em-outro-checkout: o plano em 2 outros checkouts (B e a worktree de uma task) ⇒ o aviso lista os dois, na ordem do registro, separados por ponto e vírgula', () => {
+    const c = cena({ plano: 'sec', principalNaEntrega: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+    gravaPlano(c.extras[0]);
+    const m = stop(c, { cwd: c.principal, projeto: c.principal }).json?.systemMessage ?? '';
+    assert.match(m, /\(está em [^;]*\/b em enabler\/GM-10-b; [^;]*\/x em wt\/GM-10-T1\)/);
+  });
+
+  test('plano-em-outro-checkout: em reftable (o HEAD da principal não diz a branch) o plano só em B também avisa, Stop e relógio', comReftable, () => {
+    const c = cena({ plano: 'sec', principalNaEntrega: true, reftable: true });
+    const r = stop(c);
+    assert.equal(r.json?.decision, undefined, r.stdout);
+    assert.match(r.json?.systemMessage ?? '', AVISO);
+    assert.match(relogio(c).json?.linhas?.join('\n') ?? '', AVISO);
+  });
+
+  test('plano-em-outro-checkout: com 2 checkouts da entrega e o plano só no outro (C) o aviso das duas coisas sai: a lista dos checkouts e onde está o plano', () => {
+    const c = cena({ plano: 'nenhum', outros: [{ branch: 'enabler/GM-10-c' }] });
+    gravaPlano(c.extras[0]);
+    const m = stop(c).json?.systemMessage ?? '';
+    assert.match(m, /está em 2 checkouts/);
+    assert.match(m, AVISO);
+  });
+
+  test('plano-em-outro-checkout: a sessão na worktree de task (wt/) lê o próprio checkout, como a 2.9.0: sem plano nele o Stop segue mudo, mesmo com o plano em B', () => {
+    const c = cena({ plano: 'sec', principalNaEntrega: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+    mudo(stop(c, { cwd: c.extras[0], projeto: c.extras[0] }));
+  });
+
+  test('plano-em-outro-checkout: sem plano em lugar nenhum o Stop segue mudo (nada a avisar)', () => {
+    const c = cena({ plano: 'nenhum', principalNaEntrega: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+    mudo(stop(c, { cwd: c.principal, projeto: c.principal }));
+    assert.deepEqual(relogio(c, { cwd: c.principal, projeto: c.principal }).json?.linhas ?? [], []);
+  });
+
+  test('plano-em-outro-checkout: o plano que existe mas a pasta dele não abre (sem permissão) conta como existente: o aviso sai (ilegível nunca é ausente)', { skip: sobRoot }, () => {
+    const c = cena({ plano: 'sec', principalNaEntrega: true });
+    const pastas = join(c.b, '.harness', 'entregas');
+    chmodSync(pastas, 0o000);
+    try { assert.match(stop(c, { cwd: c.principal, projeto: c.principal }).json?.systemMessage ?? '', AVISO); } finally { chmodSync(pastas, 0o755); }
+  });
+
+});
+
+// ───────────────────────────────────────────────────────────────────────────── c2 r1: a matriz de formas (principal × secundários × sessão × plano × estado de B × formato × PR da spec)
+
+describe('matriz de formas: A e B valem em cada combinação, com a decisão da 2.9.0 ao lado', () => {
+  const reftableOk = reftableDisponivel();
+  /** o que cada diferença contra a 2.9.0 tem por regra; diferença sem nome aqui reprova o teste final */
+  const REGRA = {
+    'decide|mudo': 'REQ-PAR-1: o plano do checkout da entrega, não o do checkout da sessão',
+    'aviso|mudo': 'B: o plano está noutro checkout e o Stop avisa em vez de calar',
+    'aviso|decide': 'B + linha 1: a raiz principal é a pasta e, sem plano nela, o Stop avisa em vez de decidir',
+    'aviso|mudo|varios': 'Sombra caso 2: 2 checkouts da entrega e a raiz sem plano é dúvida, o Stop avisa a lista e nunca cala',
+    'pub:false|true': 'A: sem prova de que não há outro lugar com o plano, a entrega não é publicada',
+    'pub:true|false': 'REQ-PAR-1: o diário é o da raiz principal, que a sessão de um checkout secundário não tem',
+  };
+  const linhas = [];
+
+  const PLANOS = ['raiz', 'B', 'wt', 'nenhum', 'nenhum+wt'];
+  const formas = [];
+  for (const formato of ['files', 'reftable']) for (const principal of ['entrega', 'main', 'solto']) for (const nSec of [0, 1, 2]) for (const plano of PLANOS) for (const bEstado of ['normal', 'rebase', 'movido']) {
+    const f = { formato, principal, nSec, plano, bEstado };
+    f.nome = `formato=${formato} principal=${principal} secundarios=${nSec} plano=${plano} B=${bEstado}`;
+    f.pular = null;
+    if (formato === 'reftable' && !reftableOk) f.pular = 'o git desta máquina não faz repositório reftable';
+    else if (formato === 'reftable' && principal === 'solto') f.pular = 'impossível por equivalência: em reftable o HEAD solto da principal e o da files são provados do mesmo jeito (o arquivo diz solto)';
+    else if (plano === 'B' && nSec < 1) f.pular = 'impossível: o plano em B exige um secundário';
+    else if (bEstado !== 'normal' && nSec < 1) f.pular = 'impossível: sem secundário não há estado de B';
+    else if (bEstado !== 'normal' && !['B', 'nenhum', 'nenhum+wt'].includes(plano)) f.pular = 'equivalente: o estado de B só pesa onde o plano está nele ou em lugar nenhum';
+    else if (nSec === 2 && (bEstado !== 'normal' || plano.endsWith('wt'))) f.pular = 'equivalente: com 2 secundários a regra de 2 checkouts não olha o estado de B nem a worktree de task';
+    else if (nSec === 2 && principal === 'solto') f.pular = 'equivalente: com 2 secundários a principal solta e a principal em main dão a mesma regra';
+    else if (formato === 'reftable' && bEstado === 'rebase') f.pular = 'equivalente: em reftable o registro de B já não diz a branch, com ou sem rebase parado';
+    formas.push(f);
+  }
+
+  /** Monta o repositório da forma uma vez (as sessões e o estado do PR da spec reaproveitam). */
+  function montar(f) {
+    const formato = process.env.GIT_DEFAULT_REF_FORMAT;
+    if (f.formato === 'reftable') process.env.GIT_DEFAULT_REF_FORMAT = 'reftable';
+    let amb;
+    try { amb = ambiente({ branch: 'main', plano: null, config: ONBOARDING }); } finally { if (formato === undefined) delete process.env.GIT_DEFAULT_REF_FORMAT; else process.env.GIT_DEFAULT_REF_FORMAT = formato; }
+    if (f.principal === 'entrega') g(amb.dir, 'checkout', '-q', '-b', 'enabler/GM-10-a');
+    if (f.principal === 'solto') g(amb.dir, 'checkout', '-q', '--detach');
+    const novo = (branch) => { const d = join(novoTmp('t13-m-'), 'x'); g(amb.dir, 'worktree', 'add', '-q', '-b', branch, d); return d; };
+    const b = f.nSec >= 1 ? novo('enabler/GM-10-b') : null;
+    if (f.nSec >= 2) novo('enabler/GM-10-c');
+    const w = f.plano.endsWith('wt') ? novo('wt/GM-10-T1') : null;
+    if (f.plano === 'raiz') gravaPlano(amb.dir, PLANO_R);
+    if (f.plano === 'B') gravaPlano(b, PLANO_B);
+    if (f.plano === 'wt') gravaPlano(w);
+    amb.semear([['task.iniciada', { task: 'T1', papel: 'implementador', dono: DONA_S9 }]]);
+    let bDir = b;
+    if (f.bEstado === 'rebase') rebaseParado(b);
+    if (f.bEstado === 'movido') { bDir = join(novoTmp('t13-mov-'), 'b-movida'); renameSync(b, bDir); }
+    const sessoes = [];
+    if (f.principal === 'entrega') sessoes.push(['principal', amb.dir]);
+    if (bDir !== null) sessoes.push(['B', bDir]);
+    if (w !== null) sessoes.push(['wt', w]);
+    return { amb, sessoes };
+  }
+
+  /** O que o plano e a publicada devem ser nesta forma e sessão, escrito da forma e não do código (as regras A e B, uma a uma). */
+  function esperado(f, sess, merged) {
+    const registrados = f.nSec + (f.plano.endsWith('wt') ? 1 : 0);
+    const naoConferido = (f.formato === 'reftable' && registrados > 0) || f.bEstado === 'rebase' || (f.bEstado === 'movido' && sess !== 'B');
+    const planoVisivel = f.plano === 'raiz' || f.plano === 'wt' || (f.plano === 'B' && (f.bEstado !== 'movido' || sess === 'B'));
+    const publicada = merged && f.plano.startsWith('nenhum') && !naoConferido && f.nSec < 2;
+    const proprio = (sess === 'principal' && f.plano === 'raiz') || (sess === 'B' && f.plano === 'B') || (sess === 'wt' && f.plano === 'wt');
+    // o Stop e o relógio de uma sessão de B em HEAD solto (rebase parado) não têm branch: seguem mudos como a 2.9.0; a sessão da worktree de task lê o próprio checkout
+    const semBranch = sess === 'B' && f.bEstado === 'rebase';
+    // 2 checkouts da entrega, a principal fora dela e a raiz sem plano: dúvida, o Stop avisa a lista dos checkouts mesmo sem plano em lugar nenhum
+    const varios = sess !== 'wt' && f.nSec >= 2 && f.principal !== 'entrega' && f.plano !== 'raiz';
+    const naoMudo = !publicada && !semBranch && (sess === 'wt' ? f.plano === 'wt' : planoVisivel || varios);
+    return { publicada, naoMudo, varios: varios && !planoVisivel, v290: proprio && !semBranch, pub290: merged && sess === 'principal' && !proprio };
+  }
+
+  for (const f of formas) {
+    test(`matriz: ${f.nome}`, { skip: f.pular ?? false }, () => {
+      const { amb, sessoes } = montar(f);
+      const naoMescladas = sessoes.map(([sess, dir]) => [sess, entregaPublicada(dir, 'GM-10', 'S1')]);
+      for (const [sess, pub] of naoMescladas) assert.equal(pub, false, `${f.nome} sessão=${sess}: sem o PR da spec mesclado nada é publicado`);
+      amb.semear(PR_DA_SPEC_R2);
+      // o diário da raiz principal volta ao que era antes de cada sessão: o que o Stop e o relógio de uma gravam (donos, paradas) não muda a leitura da outra
+      const dirDiario = join(amb.dir, '.harness', 'entregas', 'GM-10');
+      const foto = new Map(readdirSync(dirDiario).filter((n) => /^events\..+\.jsonl$/.test(n)).map((n) => [n, readFileSync(join(dirDiario, n), 'utf8')]));
+      const restaura = () => {
+        rmSync(join(amb.dir, '.harness', 'contexto'), { recursive: true, force: true }); // as fichas e a batida do relógio moram na raiz principal
+        for (const n of readdirSync(dirDiario)) if (/^events\..+\.jsonl$/.test(n) && !foto.has(n)) rmSync(join(dirDiario, n));
+        for (const [n, texto] of foto) writeFileSync(join(dirDiario, n), texto);
+      };
+      for (const [sess, dir] of sessoes) {
+        restaura();
+        const e = esperado(f, sess, true);
+        const cx = { amb };
+        const pub = entregaPublicada(dir, 'GM-10', 'S1');
+        // cada sessão tem o seu estado (fichas do relógio, memória de avisos): a de uma não cala a da outra
+        const estado = { GABARITO_ESTADO_DIR: join(novoTmp('t13-est-'), 'estado') };
+        const s = stop(cx, { cwd: dir, projeto: dir, extra: estado });
+        const id = `${f.nome} sessão=${sess}`;
+        assert.equal(pub, e.publicada, `${id}: publicada`);
+        assert.equal(s.rc, 0, `${id}: ${s.stderr}`);
+        const kind = s.stdout === '' ? 'mudo' : s.json?.decision === 'block' ? 'decide' : 'aviso';
+        assert.equal(kind !== 'mudo', e.naoMudo, `${id}: o Stop ${kind}, esperava ${e.naoMudo ? 'falar' : 'calar'} (${s.stdout.slice(0, 200)})`);
+        if (sess !== 'wt') {
+          const rl = relogio(cx, { cwd: dir, projeto: dir, extra: estado }).json;
+          assert.equal((rl?.linhas?.length ?? 0) > 0, e.naoMudo, `${id}: o relógio ${JSON.stringify(rl?.linhas ?? null).slice(0, 200)}, esperava ${e.naoMudo ? 'falar' : 'calar'}`);
+        }
+        const v290 = e.v290 ? 'decide' : 'mudo';
+        linhas.push({ id, difs: [{ k: `${kind}|${v290}${kind === 'aviso' && e.varios ? '|varios' : ''}`, igual: kind === v290 }, { k: `pub:${pub}|${e.pub290}`, igual: pub === e.pub290 }] });
+      }
+    });
+  }
+
+  test('matriz: cada diferença contra a 2.9.0 tem o nome da regra que a explica, e nenhuma é calar onde a 2.9.0 decidia', (t) => {
+    const comRegra = new Map();
+    const semRegra = [];
+    for (const l of linhas) {
+      for (const { k, igual } of l.difs) {
+        if (igual) continue;
+        if (REGRA[k] === undefined) semRegra.push(`${l.id}: ${k}`); else comRegra.set(REGRA[k], (comRegra.get(REGRA[k]) ?? 0) + 1);
+      }
+    }
+    t.diagnostic(`${linhas.length} sessões; diferenças por regra: ${JSON.stringify([...comRegra])}`);
+    assert.deepEqual(semRegra, [], 'diferença contra a 2.9.0 sem regra');
+  });
+});
+
+describe('invariante B: os erros de leitura da pasta escolhida', () => {
+  const sobRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const AVISO = /o plano da entrega GM-10 não está na raiz principal: nenhum plano lido; abra a sessão nesse checkout ou leve o plano à raiz principal \(está em /;
+
+  test('plano-em-outro-checkout: a pasta escolhida que é um arquivo (ENOTDIR) conta como sem plano: o aviso do plano de B sai', () => {
+    const c = cena({ plano: 'sec', principalNaEntrega: true });
+    rmSync(c.pastaPrincipal, { recursive: true, force: true });
+    writeFileSync(c.pastaPrincipal, 'não é pasta');
+    assert.match(stop(c, { cwd: c.principal, projeto: c.principal }).json?.systemMessage ?? '', AVISO);
+  });
+
+  test('plano-em-outro-checkout: o checkout da entrega que não se leu (a pasta da entrega da principal sem permissão, vista da sessão de B) segue dizendo que não se leu, sem o aviso do plano', { skip: sobRoot }, () => {
+    const c = cena({ plano: 'sec' });
+    const pastas = join(c.principal, '.harness', 'entregas');
+    chmodSync(pastas, 0o000);
+    try {
+      const m = stop(c).json?.systemMessage ?? '';
+      assert.match(m, /Loop: o checkout da entrega GM-10 não se leu \(o ponteiro da worktree ou o registro do git está ilegível\); nada decidido/);
+      assert.doesNotMatch(m, AVISO);
+    } finally { chmodSync(pastas, 0o755); }
+  });
+});
+
+describe('c2 r1: o que ficou sem observável depois das invariantes', () => {
+  const sobRoot = typeof process.getuid === 'function' && process.getuid() === 0;
+  const comReftable = { skip: !reftableDisponivel() && 'o git desta máquina não faz repositório reftable' };
+  const AVISO = /o plano da entrega GM-10 não está na raiz principal: nenhum plano lido; abra a sessão nesse checkout ou leve o plano à raiz principal \(está em /;
+
+  test('prazo-do-git-por-pergunta: o gasto de 1,4 s ainda deixa prazo para a 1 pergunta do plano só em B (a lista dos checkouts) e o git acha B; com o plano nos dois (4 perguntas) o mesmo gasto não deixa e o git não se pergunta', comReftable, async () => {
+    const be = await import('../lib/base-entrega.mjs');
+    const { ondeLerAEntrega } = await import('../scripts/stop-loop.mjs');
+    try {
+      const so = cena({ plano: 'sec', reftable: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+      const lido = await ondeLerAEntrega(so.b, 'GM-10', 'enabler/GM-10-b', Date.now() - 1400);
+      assert.equal(lido.ambiguo, false, lido.aviso ?? '');
+      assert.equal(realpathSync(lido.dirPlano), realpathSync(so.pastaB), 'o git achou o plano de B');
+      const dois = cena({ plano: 'ambos', reftable: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+      const l2 = await ondeLerAEntrega(dois.b, 'GM-10', 'enabler/GM-10-b', Date.now() - 1400);
+      assert.match(l2.aviso ?? '', /o git está lento: não consegui conferir em que checkout está o plano da entrega, leio o da raiz/);
+      assert.equal(realpathSync(l2.dirPlano), realpathSync(dois.pastaPrincipal), 'sem prazo vale a raiz');
+    } finally { be.esquecerWorktrees(); }
+  });
+
+  test('varios-sem-plano-em-lugar-nenhum: 2 checkouts da entrega e plano em lugar nenhum ⇒ o Stop e o relógio avisam a lista (a dúvida da Sombra, nunca mudos), files e reftable', () => {
+    const c = doisCheckouts({ plano: 'nenhum' });
+    const m = stop(c).json?.systemMessage ?? '';
+    assert.match(m, /está em 2 checkouts/);
+    assert.match(m, /nenhum plano lido, nada decidido/);
+    assert.match(relogio(c).json?.linhas?.join('\n') ?? '', /está em 2 checkouts/);
+  });
+
+  test('varios-sem-plano-em-lugar-nenhum: o mesmo em reftable (o git diz os 2 checkouts)', comReftable, () => {
+    const c = doisCheckouts({ plano: 'nenhum', reftable: true });
+    const m = stop(c).json?.systemMessage ?? '';
+    assert.match(m, /está em 2 checkouts/);
+    assert.match(m, /nenhum plano lido, nada decidido/);
+  });
+
+  test('git-parado-sem-plano-em-lugar-nenhum: reftable com o git parado e plano em lugar nenhum ⇒ o Stop diz a causa e não decide (nunca mudo, dentro do prazo do hook)', comReftable, () => {
+    const c = cena({ plano: 'nenhum', emVoo: false, reftable: true, outros: [{ branch: 'wt/GM-10-T1' }] });
+    const bin = gitFalso({ registro: novoRegistro(), trava: ['worktree'] });
+    const r = stop(c, { extra: { PATH: `${bin}:${FERR}:${c.amb.env.PATH}` }, timeout: 4800 });
+    assert.equal(r.rc, 0, `o Stop não acabou no prazo: ${r.stderr}`);
+    assert.match(r.json?.systemMessage ?? '', /git worktree list falhou/);
+    assert.match(r.json.systemMessage, /nenhum plano lido, nada decidido/);
+  });
+
+  test('publicada-so-com-prova: o plano da raiz que existe e não se lê (um elo que volta a si mesmo) não publica a entrega, mesmo com o PR da spec mesclado e nenhum outro lugar', () => {
+    const c = cena({ plano: 'nenhum', emVoo: false, eventos: PR_DA_SPEC_R2 });
+    assert.equal(PUB(c), true, 'o controle: sem o elo os fatos publicam');
+    symlinkSync('plano.json', join(c.pastaPrincipal, 'plano.json'));
+    assert.equal(PUB(c), false);
+    assert.equal(PUB(c, c.b), false, 'nem pela sessão de B');
+  });
+
+  test('plano-em-outro-checkout: a pasta escolhida cujo plano não se lê (um elo que volta a si mesmo, ELOOP) segue "ilegível": o Stop e o relógio não o tratam como sem plano nem avisam o plano de B', () => {
+    const c = cena({ plano: 'ambos', principalNaEntrega: true });
+    rmSync(join(c.pastaPrincipal, 'plano.json'));
+    symlinkSync('plano.json', join(c.pastaPrincipal, 'plano.json'));
+    const m = stop(c, { cwd: c.principal, projeto: c.principal }).json?.systemMessage ?? '';
+    assert.match(m, /plano\.json da entrega GM-10 ilegível \(ELOOP\); nada decidido/);
+    assert.doesNotMatch(m, AVISO);
+    assert.doesNotMatch(relogio(c, { cwd: c.principal, projeto: c.principal }).json?.linhas?.join('\n') ?? '', AVISO, 'o relógio segue calado: o plano da pasta escolhida existe e não abre');
   });
 });

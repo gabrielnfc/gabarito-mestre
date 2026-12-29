@@ -290,6 +290,12 @@ export function entregaPublicada(raiz        , entrega               , sessao   
     if (eventos.some((e) => e.tipo === 'entrega.encerrada' && objeto(e.dados)?.entrega === entrega)) return encerramentoDe(eventos, entrega).encerrada;
     // GM-37 T13 (regra da Sombra): sem plano achado e com mais de um checkout da entrega (ou um que o arquivo não confere) os fatos não decidem: não se dá por publicada a entrega cujo plano não se sabe onde está
     if (pl.duvida) return false;
+    // GM-37 T13, a invariante da publicada: só com PROVA. Plano achado (o da raiz ou o do único checkout da entrega) ⇒ as tasks dele decidem abaixo. Sem plano achado, só a prova por arquivo de que não há outro lugar com a pasta da entrega
+    // (nenhum registrado de qualquer branch, nem o da sessão, e nenhum registro que não se confira: HEAD solto, `.invalid`, gitdir que não resolve, ilegível) deixa os fatos publicarem; o resto é dúvida ⇒ false
+    if (presenca(join(pl.dir, 'plano.json')) !== 'existe') {
+      const outros = lugaresDaEntrega(rd.principal, entrega, raiz);
+      if (outros.naoConferido || outros.lugares.some((l) => l.pasta !== 'ausente')) return false;
+    }
     const medido =(chave        )                                 =>
       eventos.flatMap((e) => {
         const d = objeto(e.dados);
@@ -653,6 +659,58 @@ function checkoutsDaEntrega(principal        , entrega        , raizSessao      
     if (presenca(checkout) === 'existe') achados.push({ caminho: checkout, branch });
   }
   return { achados, inconferidos, ilegivel };
+}
+
+/** Um checkout registrado (de qualquer branch) e o que ele tem da entrega: a pasta e o `plano.json`. */
+                                                                                                          
+
+/**
+ * TODOS os lugares que podem ter a entrega, lidos por arquivo (sem git): cada checkout registrado em `<principal>/.git/worktrees`, de qualquer branch (a worktree de uma task `wt/…` também), e o checkout da sessão.
+ * `naoConferido`: algum registro não prova o que há no checkout: `HEAD` solto (rebase parado: o que o rebase deixou na pasta não diz o que a branch tem), `refs/heads/.invalid` (reftable), `gitdir` ou `HEAD` ausente, ou a pasta que o `gitdir`
+ * aponta não existe (movida ou apagada: não se distingue). Registro ou ponteiro que não se leu (ou grande demais) também é `naoConferido`, nunca "ausente". Nunca lança.
+ */
+export function lugaresDaEntrega(principal        , entrega        , raizSessao                = null)                                                       {
+  const lugares                   = [];
+  let naoConferido = false;
+  const noCheckout = (caminho        , branch               )       => {
+    const pasta = dirEntrega(caminho, entrega);
+    lugares.push({ caminho, branch, pasta: presenca(pasta), plano: presenca(join(pasta, 'plano.json')) });
+  };
+  const sessao = raizSessao !== null && resolve(raizSessao) !== resolve(principal) ? raizSessao : null;
+  const propria = sessao === null ? null : registroDaSessao(sessao);
+  let sessaoVista = false;
+  const registros = join(principal, '.git', 'worktrees');
+  let nomes           = [];
+  try {
+    nomes = readdirSync(registros);
+  } catch (e) {
+    const c = (e                         ).code;
+    if (c !== 'ENOENT' && c !== 'ENOTDIR') naoConferido = true;
+  }
+  // arquivo que não abre, não existe ou passa do limite vale `null`: quem lê o trata como registro não conferido
+  const lerPequeno = (arquivo        )                => {
+    try {
+      return statSync(arquivo).size > REGISTRO_DE_WORKTREE_MAX ? null : readFileSync(arquivo, 'utf8');
+    } catch {
+      return null;
+    }
+  };
+  for (const n of nomes) {
+    const dir = join(registros, n);
+    const ponteiro = lerPequeno(join(dir, 'gitdir'));
+    const head = lerPequeno(join(dir, 'HEAD'));
+    const minha = sessao !== null && propria !== null && mesmoCaminho(dir, propria) ? sessao : null;
+    if (ponteiro === null) { naoConferido = true; continue; }
+    // sem `HEAD`, com o `HEAD` solto (rebase parado) ou em reftable o registro não diz a branch: o que há na pasta não se prova
+    const branch = /^ref: refs\/heads\/(.+)$/m.exec(head ?? '')?.[1]?.trim() ?? null;
+    if (branch === null || branch === BRANCH_DO_REFTABLE) naoConferido = true;
+    const checkout = minha ?? dirname(resolve(dir, ponteiro.trim()));
+    if (minha === null && presenca(checkout) !== 'existe') { naoConferido = true; continue; }
+    if (minha !== null) sessaoVista = true;
+    noCheckout(checkout, branch === BRANCH_DO_REFTABLE ? null : branch);
+  }
+  if (sessao !== null && !sessaoVista) { naoConferido = true; noCheckout(sessao, null); }
+  return { lugares, naoConferido };
 }
 
 /** O que o arquivo prova da branch do checkout principal: 'sim' carrega a entrega, 'nao' não carrega, 'nao_provado' o arquivo não diz a branch (reftable) ou não se lê. */
