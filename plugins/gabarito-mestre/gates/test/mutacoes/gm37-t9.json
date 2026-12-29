@@ -218,9 +218,9 @@
  {
   "nome": "T9h_encerrar_lote_le_o_plano_da_principal",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "const plano = planoDaEntrega(raiz, id, busca);",
-  "para": "const plano = lerPlanoDaProva(dir);",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-na-raiz-plano-no-secundario\" test/leitores-plano-checkout.test.mjs",
+  "de": "    const plano = planoDaEntrega(raiz, id, busca);\n    if (plano.aviso !== null) avisosDoPlano.push(plano.aviso);\n    if (lido.eventos.length === 0",
+  "para": "    const plano = lerPlanoDaProva(dir);\n    if (plano.aviso !== null) avisosDoPlano.push(plano.aviso);\n    if (lido.eventos.length === 0",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-com-plano-so-no-secundario\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
@@ -242,8 +242,8 @@
  {
   "nome": "T9s_plano_da_raiz_que_nao_se_le_cede_ao_secundario",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (existe(`${dirRaiz}/plano.json`)) r = daRaiz(null);",
-  "para": "if (false) r = daRaiz(null);",
+  "de": "if (existe(`${dirRaiz}/plano.json`)) return daRaiz(null);",
+  "para": "if (false) return daRaiz(null);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-plano-da-raiz-que-nao-se-le-nao-cede\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -338,8 +338,8 @@
  {
   "nome": "T9af_aviso_do_plano_some_na_resposta_ao_dono",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (plano.aviso !== null) avisosDoPlano.push(plano.aviso);",
-  "para": "",
+  "de": "    if (plano.aviso !== null) avisosDoPlano.push(plano.aviso);\n    if (lido.eventos.length === 0",
+  "para": "    if (lido.eventos.length === 0",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-sem-plano-na-raiz-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -484,14 +484,14 @@
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
   "de": "if (r.ok === true || avisos.length === 0) return r;",
   "para": "if (avisos.length === 0) return r;",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-sem-plano-na-raiz-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-pulada-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T9bl_pulada_perde_o_aviso",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (lp.aviso !== null) avisosDoPlano.push(lp.aviso); ",
-  "para": "",
+  "de": "    for (const { id } of adiados) {\n      const p = planoDaEntrega(raiz, id, busca);\n      if (p.aviso !== null) avisosDoPlano.push(p.aviso);\n",
+  "para": "    for (const { id } of adiados) {\n      const p = planoDaEntrega(raiz, id, busca);\n",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-pulada-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -618,7 +618,7 @@
  {
   "nome": "T9cd_parcela_sem_corte",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "  if (resta <= 0) return falhou(busca, 'o prazo do comando acabou na procura do plano (git) do checkout da entrega');\n",
+  "de": "  if (resta <= 0) return falhou(busca, SEM_PRAZO);\n",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-aviso-em-processo\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -810,16 +810,16 @@
  {
   "nome": "T9dd_2c_procura_o_checkout_com_plano_na_raiz",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (existe(`${dirRaiz}/plano.json`)) r = daRaiz(null);",
-  "para": "if (!existe(`${dirRaiz}/plano.json`)) r = daRaiz(null);",
+  "de": "if (existe(`${dirRaiz}/plano.json`)) return daRaiz(null);",
+  "para": "if (!existe(`${dirRaiz}/plano.json`)) return daRaiz(null);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-2c-a-raiz-vale\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T9de_acerto_procura_com_plano_na_raiz",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (existe(`${dirRaiz}/plano.json`)) r = daRaiz(null);",
-  "para": "if (existe(`${dirRaiz}/plano.json`) && false) r = daRaiz(null);",
+  "de": "if (existe(`${dirRaiz}/plano.json`)) return daRaiz(null);",
+  "para": "if (existe(`${dirRaiz}/plano.json`) && false) return daRaiz(null);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"git-lento-acerto\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -1072,11 +1072,27 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
-  "nome": "T9fd_plano_da_raiz_lido_de_novo_na_procura",
+  "nome": "T9fe_plano_adiado_do_alvo_vem_da_raiz",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "  if (busca.planos.has(id)) return busca.planos.get(id);\n",
-  "para": "",
-  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-conteudo-git-travado-na-procura-das-outras\" test/leitores-plano-checkout.test.mjs",
+  "de": "      const p = planoDaEntrega(raiz, a.id, busca);\n",
+  "para": "      const p = lerPlanoDaProva(a.dir);\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-na-raiz-plano-no-secundario\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9ff_aviso_do_plano_adiado_do_alvo_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "      const p = planoDaEntrega(raiz, a.id, busca);\n      if (p.aviso !== null) avisosDoPlano.push(p.aviso);\n",
+  "para": "      const p = planoDaEntrega(raiz, a.id, busca);\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-lote-diario-sem-plano-na-raiz-leva-o-aviso\" test/leitores-plano-checkout.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T9fg_config_da_procura_ignora_o_prazo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+  "de": "  if (restaDaProcura(busca) <= 0) return falhou(busca, SEM_PRAZO);\n  busca.buscou = true;\n  const o = lerConfigOrigin(raiz);",
+  "para": "  busca.buscou = true;\n  const o = lerConfigOrigin(raiz);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"encerrar-config-sem-prazo-nao-le\" test/leitores-plano-checkout.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]
