@@ -308,8 +308,8 @@ describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
   const diz = (r, codigo = 'worktree_ausente') => {
     assert.deepEqual([r.rc, r.j.erro], [1, codigo], r.out);
     assert.match(r.j.mensagem, /\.harness\/worktrees\/T1 é a worktree da task T1 de outra entrega \(branch wt\/GM-77-T1\); esta entrega \(GM-10\) não tem a dela/, 'diz de quem é a pasta');
-    assert.match(r.j.mensagem, /a outra entrega fecha a T1 antes de esta abrir a sua/, 'diz o que fazer');
-    assert.doesNotMatch(r.j.mensagem, /rode abrir T1/, 'abrir não resolve: recusaria');
+    assert.match(r.j.mensagem, /não tem a dela; rode abrir T1/, 'diz o que fazer');
+    assert.doesNotMatch(r.j.mensagem, /antes de esta abrir/, 'não há fila entre as entregas');
   };
 
   test('outra-entrega-iniciar-o-revisor-recusa: a task concluída da GM-10 sem worktree e a antiga da GM-77: o iniciar revisor recusa e não grava', () => {
@@ -368,16 +368,16 @@ describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
     assert.doesNotMatch(s.j.mensagem, /outra entrega/, 'a pasta solta não é de ninguém, e a worktree da T2 não a faz ser');
   });
 
-  test('outra-entrega-abrir-nao-cria-por-cima:o abrir da GM-10 com a antiga da GM-77 recusa e a pasta e a branch dela ficam como estão', () => {
+  test('outra-entrega-abrir-nao-cria-por-cima:o abrir da GM-10 com a antiga da GM-77 cria a dela em GM-10/T1, e a pasta e a branch da GM-77 ficam como estão', () => {
     const amb = amb2();
     mkdirSync(dirname(antigo(amb, 'T1')), { recursive: true });
     g(amb.dir, 'worktree', 'add', '-b', 'wt/GM-77-T1', antigo(amb, 'T1'), 'HEAD');
     writeFileSync(join(antigo(amb, 'T1'), 'trabalho.txt'), 'da GM-77\n');
     const foto = arvore(antigo(amb, 'T1'));
-    const r = amb.cli(['abrir', 'T1']);
-    assert.deepEqual([r.rc, r.j.erro], [1, 'worktree_existe'], r.out);
+    const r = ok(amb.cli(['abrir', 'T1']));
+    assert.equal(r.j.worktree, novo(amb, 'T1'));
     assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
-    assert.equal(g(amb.dir, 'branch', '--list', 'wt/GM-10-T1').trim(), '', 'nenhuma branch da GM-10 nasceu');
+    assert.equal(g(antigo(amb, 'T1'), 'symbolic-ref', '--short', 'HEAD').trim(), 'wt/GM-77-T1');
   });
 
   test('outra-entrega-mutar-nao-copia-o-ambiente-dela: o espelho da task da GM-10 não recebe o node_modules da antiga da GM-77', () => {
@@ -406,8 +406,8 @@ describe('a antiga de outra entrega (GM-77) é ausente para agir', () => {
     const r = amb.cli(['mutacoes', 'T1', '--de', de], { cwd: amb.dir });
     assert.deepEqual([r.rc, r.j.erro], [1, 'worktree_ausente'], r.out);
     assert.match(r.j.mensagem, /e a worktree dela não existe; a pasta \.harness\/worktrees\/T1 é a da task de outra entrega \(branch wt\/GM-77-T1\): /);
-    assert.match(r.j.mensagem, /a outra entrega a fecha antes de esta abrir a sua/);
-    assert.doesNotMatch(r.j.mensagem, /rode abrir T1/);
+    assert.match(r.j.mensagem, /\(branch wt\/GM-77-T1\): rode abrir T1; nada foi gravado/);
+    assert.doesNotMatch(r.j.mensagem, /antes de esta abrir/);
     assert.deepEqual(arvore(antigo(amb, 'T1')), foto);
     assert.equal(existsSync(join(wt, 'src', 't1-mut.json')), false, 'nem na worktree da GM-10, que saiu do registro');
     assert.deepEqual(bytesDoDiario(amb), antes);

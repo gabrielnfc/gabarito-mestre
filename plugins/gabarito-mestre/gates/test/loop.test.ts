@@ -2806,7 +2806,7 @@ const espera = (ate = ATE_OK, task?: string, motivo = 'recurso'): [TipoEvento, R
 const encerra = (task?: string, motivo = 'recurso'): [TipoEvento, Record<string, unknown>] => ['espera.encerrada', { motivo, ...(task === undefined ? {} : { task }) }];
 const sg = (donos: unknown, s: Partial<Sinais> & { agora?: string } = {}): Sinais =>
   ({ ...sinais(s), ...(donos === undefined ? {} : { donos }), ...(s.agora === undefined ? {} : { agora: s.agora }) }) as unknown as Sinais;
-const cont = (task: string) => ({ tipo: 'continuar', task, ponteiro: `.harness/worktrees/${task}` });
+const cont = (task: string) => ({ tipo: 'continuar', task, ponteiro: `.harness/worktrees/${plano([task]).entrega}/${task}` });
 const P2 = plano(['T1'], ['T2']);
 const P1 = plano(['T1']);
 /** T1 iniciada, retomada e iniciada de novo: a retomada está gasta. */

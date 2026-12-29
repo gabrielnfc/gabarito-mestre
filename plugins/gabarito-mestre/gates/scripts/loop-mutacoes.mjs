@@ -437,7 +437,7 @@ export async function mutacoes(deps, pos, flags) {
   if (noEscopo && achada.estado === 'git_falhou') throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e não consegui ver as worktrees do git para achar a dela (${causaDoGit(achada.causa)}); nada foi gravado`);
   if (noEscopo && achada.estado !== 'achada') {
     const dOutra = antigaDeOutraEntrega(raizReal, task);
-    throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e a worktree dela não existe${dOutra === null ? `: rode abrir ${task}` : `; a pasta .harness/worktrees/${task} é a da task de outra entrega (branch ${dOutra}): a outra entrega a fecha antes de esta abrir a sua`}; nada foi gravado`);
+    throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e a worktree dela não existe${dOutra === null ? `: rode abrir ${task}` : `; a pasta .harness/worktrees/${task} é a da task de outra entrega (branch ${dOutra}): rode abrir ${task}`}; nada foi gravado`);
   }
   const destino = resolverCaminho(Falha, raizReal, noEscopo ? achada.caminho : c.raiz, norm);
   if (!dentroDe(raizReal, destino)) throw new Falha('caminho_fora_da_raiz', `o caminho ${t.mutacoes} resolve para fora da raiz do repositório; nada foi gravado`);
