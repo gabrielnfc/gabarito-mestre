@@ -1,5 +1,5 @@
 // GM-37 T5 (REQ-PAR-1, a metade do CLI da #108): todo leitor do CLI acha a worktree da task no caminho novo `.harness/worktrees/<entrega>/<task>` e no antigo `.harness/worktrees/<task>`.
-// O `abrir` ainda cria no antigo: aqui a worktree nova é posta à mão (`git worktree add` no caminho `<entrega>/<task>`, com a branch `wt/<entrega>-<task>`). Tudo pelo `loop.mjs` real (processo filho),
+// As duas são postas nos seus caminhos pelas funções daqui, seja qual for o do `abrir`. Tudo pelo `loop.mjs` real (processo filho),
 // menos as cenas que dependem do módulo guardar a lista do git por processo (em processo, com `main`) e os leitores exportados.
 // MUTAÇÕES PRESCRITAS: `test/mutacoes/gm37-t5.json` (T5a a T5f do plano, mais uma por cláusula).
 import { test, describe } from 'node:test';
@@ -171,7 +171,7 @@ describe('worktree no caminho novo', () => {
     assert.equal(amb.tipos().at(-1), 'task.concluida');
     assert.equal(amb.eventos().at(-1).dados.sha, g(wt, 'rev-parse', 'HEAD').trim(), 'o concluir leu o HEAD da worktree nova');
     const f = ok(amb.cli(['fechar', 'T1']), 'fechar');
-    assert.equal(realpathSync(dirname(f.j.worktree)) + '/T1', realpathSync(dirname(novo(amb, 'T1'))) + '/T1');
+    assert.equal(f.j.worktree, novo(amb, 'T1'));
     assert.equal(f.j.removida, true);
     for (const pasta of [novo(amb, 'T1'), antigo(amb, 'T1')]) assert.equal(existsSync(pasta), false, `a worktree saiu de ${pasta}`);
     assert.equal(g(amb.dir, 'worktree', 'list', '--porcelain').includes('GM-10/T1'), false, 'o git a soltou');
