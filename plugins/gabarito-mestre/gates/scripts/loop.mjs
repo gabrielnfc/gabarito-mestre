@@ -70,12 +70,12 @@
  * o teto de 1 liberação por task e a ordem (só a 1ª) limitam o dano a um ciclo a mais, visível.
  *
  * Tudo que toca git vai por `execFileSync` com argv, sem shell. Nada é apagado por outro meio que `git worktree remove`
- * sem `--force`, `git branch -d` do que `abrir` acabou de criar e o `.tmp-gabarito` da própria worktree.
+ * sem `--force`, `git branch -d` do que `abrir` acabou de criar, o `.tmp-gabarito` da própria worktree e a pasta da entrega em `.harness/worktrees` que ficou vazia (`rmdir`).
  */
 import { execFileSync, spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
-  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, statSync, writeFileSync,
+  chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, renameSync, rmdirSync, rmSync, statSync, writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { basename, dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
@@ -841,9 +841,38 @@ function resolverOperacao(c, plano, verbo, task, resultado, motivoInicial) {
 
 // ─────────────────────────────────────────────────────────────── worktrees
 
-/** Onde o `abrir` CRIA a worktree da task (a T6 troca por `<entrega>/<task>`). Quem LÊ ou age em worktree já aberta usa `worktreeViva` ou `acharWorktree`, nunca este. */
+/** O caminho ANTIGO da worktree da task (`.harness/worktrees/<task>`, onde o `abrir` criava até a 2.9.0). Hoje ele cria no de `caminhoDaWorktree`; quem LÊ ou age usa `worktreeViva` ou `acharWorktree`. */
 const caminhoWt = (c, task) => join(c.raiz, '.harness', 'worktrees', task);
 const ramo = (c, task) => `wt/${c.entrega}-${task}`;
+
+/**
+ * GM-37 T6 (REQ-PAR-1, #108): o que está no disco e impede a worktree nova `.harness/worktrees/<entrega>/<task>`: recusa `worktree_existe` antes de criar qualquer coisa. Só o disco, sem git.
+ * (1) a pasta da entrega de nome só diferente na caixa; (2) a pasta da entrega que não é pasta comum (arquivo ou link); (3) a que tem `.git`: é a worktree antiga de uma task com id de forma de entrega;
+ * (4) dentro dela, a task de nome igual ou só diferente na caixa. Sobra sem `.git` na pasta da entrega não recusa. O caminho antigo `.harness/worktrees/<task>` não entra na conta.
+ */
+function recusarColisao(c, task) {
+  const pasta = join(c.raiz, '.harness', 'worktrees');
+  if (!existsSync(pasta)) return;
+  const existe = (rel, porque) => new Falha('worktree_existe', `já existe ${join('.harness', 'worktrees', rel)} ${porque}; abrir não toca no que existe`);
+  const igual = (a, b) => a.toLowerCase() === b.toLowerCase();
+  const nomes = readdirSync(pasta);
+  const caixa = nomes.find((n) => n !== c.entrega && igual(n, c.entrega));
+  if (caixa !== undefined) throw existe(caixa, `(colide por caixa com a pasta da entrega ${c.entrega})`);
+  if (!nomes.includes(c.entrega)) return;
+  const daEntrega = join(pasta, c.entrega);
+  if (!lstatSync(daEntrega).isDirectory()) throw existe(c.entrega, 'e não é uma pasta comum (é arquivo ou link): a pasta da entrega fica nesse caminho');
+  const dentro = readdirSync(daEntrega);
+  if (dentro.includes('.git')) {
+    throw new Falha('worktree_existe', `${join('.harness', 'worktrees', c.entrega)} é a worktree antiga de uma task de id ${c.entrega}, no lugar da pasta da entrega; rode fechar ${c.entrega} --entrega <a entrega dela> e repita; abrir não toca no que existe`);
+  }
+  const daTask = dentro.find((n) => igual(n, task));
+  if (daTask !== undefined) throw existe(join(c.entrega, daTask), '(ou colide por caixa)');
+}
+
+/** A pasta da entrega em `.harness/worktrees` sai se ficou vazia (`rmdir` simples); com qualquer coisa dentro, ou ausente, fica como está, sem erro. */
+function soltarPastaDaEntrega(c) {
+  try { rmdirSync(join(c.raiz, '.harness', 'worktrees', c.entrega)); } catch { /* não vazia ou ausente */ }
+}
 
 /**
  * A worktree viva da task: a do caminho novo `<entrega>/<task>` ou a antiga `<task>` (`acharWorktree`, que só recusa a antiga na branch de task de OUTRA entrega).
@@ -856,7 +885,7 @@ function worktreeViva(c, task) {
   const novo = caminhoDaWorktree(c.raiz, c.entrega, task);
   const antigo = caminhoWt(c, task);
   const dOutra = antigaDeOutraEntrega(c.raiz, task);
-  if (dOutra !== null) throw new Falha('worktree_ausente', `${relative(c.raiz, antigo)} é a worktree da task ${task} de outra entrega (branch ${dOutra}); esta entrega (${c.entrega}) não tem a dela; a outra entrega fecha a ${task} antes de esta abrir a sua`);
+  if (dOutra !== null) throw new Falha('worktree_ausente', `${relative(c.raiz, antigo)} é a worktree da task ${task} de outra entrega (branch ${dOutra}); esta entrega (${c.entrega}) não tem a dela; rode abrir ${task}`);
   const pasta = [novo, antigo].find((p) => existsSync(p));
   if (pasta !== undefined) throw new Falha('worktree_ausente', `${relative(c.raiz, pasta)} existe mas o git não a conhece como worktree`);
   throw new Falha('worktree_ausente', `não há worktree em ${relative(c.raiz, antigo)}; rode abrir ${task}`);
@@ -1080,22 +1109,20 @@ function abrir(c, plano, task) {
   const contenda = contendaDeTask(tarefa(plano, task), leiturasOutras(c.raiz, plano));
   if (contenda.espera.length > 0) throw new Falha('contenda_externa', contenda.espera.join('; '), { avisos: contenda.avisos });
   if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
-  const pasta = join(c.raiz, '.harness', 'worktrees');
-  const caminho = caminhoWt(c, task);
-  if (existsSync(pasta) && readdirSync(pasta).some((n) => n.toLowerCase() === task.toLowerCase())) {
-    throw new Falha('worktree_existe', `já existe ${relative(c.raiz, join(pasta, task))} (ou colide por caixa); abrir não toca no que existe`);
-  }
+  recusarColisao(c, task);
   // GM-21 T3 (REQ-MIG-1): o plano é executável antes de criar qualquer coisa (worktree, branch, banco).
   const conf = conferirExecutavel({ raiz: c.raiz, plano, eventos: lerDiarioEstrito(c.dirEntrega), cfg: configDoCommit(c.raiz), cfgLocal: cfg ?? {}, tasks: [task] });
   if (!conf.ok) {
     throw new Falha('plano_nao_executavel', `o plano não é executável: ${conf.problemas.map(linhaDoProblema).join('; ')}; nada foi criado`, { problemas: conf.problemas });
   }
-  mkdirSync(pasta, { recursive: true });
+  const caminho = caminhoDaWorktree(c.raiz, c.entrega, task);
+  mkdirSync(dirname(caminho), { recursive: true });
   let baseSha;
   try {
     baseSha = git(c.raiz, 'rev-parse', 'HEAD');
     git(c.raiz, 'worktree', 'add', '-b', branch, caminho, baseSha);
   } catch (e) {
+    soltarPastaDaEntrega(c);
     throw new Falha('worktree_falhou', `git worktree add falhou: ${e.message}`);
   }
   esquecerWorktrees(c.raiz); // a lista que o módulo leu antes não tem a worktree que acabou de nascer
@@ -1124,6 +1151,7 @@ function abrir(c, plano, task) {
     const rem = gitOk(c.raiz, 'worktree', 'remove', caminho);
     if (!rem.ok) restos.push(`worktree ${relative(c.raiz, caminho)} (${rem.motivo})`);
     else {
+      soltarPastaDaEntrega(c);
       const br = gitOk(c.raiz, 'branch', '-d', branch);
       if (!br.ok) restos.push(`branch ${branch} (${br.motivo})`);
     }
@@ -1238,6 +1266,7 @@ function fechar(c, task) {
     throw new Falha('remove_falhou', `git worktree remove (sem --force) recusou: ${e.message}; a worktree foi mantida`, { banco });
   }
   if (existsSync(wt)) throw new Falha('remove_falhou', `git worktree remove saiu sem erro, mas ${relative(c.raiz, wt)} continua existindo`, { banco });
+  soltarPastaDaEntrega(c); // a última task fechada leva a pasta da entrega
   const br = soltarBranch(c, task);
   return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br };
 }
@@ -1528,6 +1557,7 @@ async function integrar(c, plano, task, opcoes = {}) {
     throw new Falha('evento_nao_gravado', `o merge da ${branch} ENTROU em ${base}, mas o evento task.integrada NÃO foi gravado (${causa}); fechar não foi chamado`, { merge: true, evento: false });
   }
   let fechada;
+  esquecerWorktrees(c.raiz); // o gate demorou: a pasta antiga pode ter passado à branch de outra entrega depois da lista lida no começo
   try {
     fechada = fechar(c, task);
   } catch (e) {
@@ -1591,6 +1621,7 @@ function integrarJaNaBase(c, plano, ord, task, branch, base, alvo) {
     throw new Falha('evento_nao_gravado', `${task} já estava na base, mas o evento task.integrada NÃO foi gravado (${causa}); nada foi movido e fechar não foi chamado`, { merge: false, evento: false });
   }
   let fechada;
+  esquecerWorktrees(c.raiz); // a mesma releitura do caminho com gate: fecha pelo que o git diz agora
   try {
     fechada = fechar(c, task);
   } catch (e) {
@@ -2129,13 +2160,25 @@ function proxima(c, plano, flags) {
   const acaoFinal = comItens.tipo === 'parar' && comItens.motivo === 'teto_rodadas' && typeof comItens.task === 'string'
     ? { ...comItens, liberacao: ofertaDeLiberacao(c, plano, eventos, comItens.task, cfgLote, aviso) } : comItens;
   const despachoEnriquecido = (a) => (a !== null && a.tipo === 'despachar' ? { ...a, itens: a.itens.map((i) => enriquecer(c, plano, eventos, i, aviso, extra)) } : a);
+  const comOnde = (a) => ondeContinuar(c, despachoEnriquecido(a), aviso);
   const acaoSaida = acaoFinal.tipo === 'resolver'
-    ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => itemDeTeto(c, plano, eventos, cfgLote, i, aviso)), junto: despachoEnriquecido(acaoFinal.junto) }
-    : despachoEnriquecido(acaoFinal);
+    ? { ...acaoFinal, itens: acaoFinal.itens.map((i) => itemDeTeto(c, plano, eventos, cfgLote, i, aviso)), junto: comOnde(acaoFinal.junto) }
+    : comOnde(acaoFinal);
   // GM-27 T33: com só a task de outra dona viva em voo, o `proxima` desta sessão não anota os itens como vistos: a anotação dela somada ao turno da dona suspenderia as tasks novas da dona
   const avisoDaFila = soAlheia(plano, eventos, dona.donos) ? null : loopFila.registrarVistos(c, fila.itens, acaoSaida);
   if (avisoDaFila !== null) aviso.push(avisoDaFila);
   return { acao: acaoSaida, lote, sinais, slots_origem: slotsOrigem, ...(aviso.length ? { aviso } : {}) };
+}
+
+/**
+ * GM-37 T6 (REQ-PAR-1): o `ponteiro` do `continuar` passa a ser onde a worktree está (a nova ou a antiga, pelo `acharWorktree`), relativo à raiz. Sem worktree fica o do núcleo; com o git falhando
+ * também, com a causa em `aviso` (a mesma regra do Stop). Outra ação, e `null`, passam como vieram. Nunca lança.
+ */
+function ondeContinuar(c, acao, aviso) {
+  if (acao?.tipo !== 'continuar') return acao;
+  const r = acharWorktree(c.raiz, c.entrega, acao.task);
+  if (r.estado === 'git_falhou') aviso.push(`não conferi onde está a worktree de ${acao.task} (${r.causa}); o ponteiro é o caminho em que o abrir a cria`);
+  return r.estado === 'achada' ? { ...acao, ponteiro: relative(c.raiz, r.caminho) } : acao;
 }
 
 /**

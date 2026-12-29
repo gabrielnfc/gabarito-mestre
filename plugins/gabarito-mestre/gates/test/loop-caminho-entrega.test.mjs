@@ -270,7 +270,7 @@ describe('abrir-nao-deixa-pasta-vazia', () => {
 describe('continuar-aponta-onde-esta', () => {
   /** A T1 em voo com o executor orquestrador: a ação do `proxima` é `continuar`. */
   const emVoo = (abre) => {
-    const amb = amb3();
+    const amb = ambiente({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'] }, { id: 'T2', deps: ['T1'], arquivos: ['src/t2.txt'] }]) }); // a T2 espera: nada a despachar
     abre(amb);
     ok(amb.cli(['iniciar', 'T1', 'implementador', '--executor', 'orquestrador', '--motivo', 'a regra barrou o agente']), 'iniciar');
     return amb;
