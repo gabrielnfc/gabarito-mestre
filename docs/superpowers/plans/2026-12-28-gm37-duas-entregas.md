@@ -31,7 +31,7 @@ A r3 e a r2 seguem na pasta. O que cada uma mudou está nelas e nas duas respost
 | **2.9.1** (esta) | Duas entregas no mesmo clone (#78 e #108; deve fechar a #112, que só se prova com a sessão real do "Medir durante", item 5). Um gate não tira mais a marca do outro. A integração deixa de cair pelos testes cuja causa for medida, e o gate vermelho passa a dizer a mensagem do teste | 12, mais 2 medições |
 | **2.9.2** (a planejar, com as medições desta) | Plano corrigido por comando (REQ-PLN-1: #93, #104, #115) e o resto da #154; motivo do congelamento (REQ-PLN-2, #109); pergunta da guarda visível (REQ-GRD-2, #111); plano largo (#137); `replanejar` (#135); agente retomado (REQ-DNO-3, #103); a regra do teste alheio, se a medição a sustentar; o Stop com espera declarada | estimativa (b): 10 a 12 |
 
-São 13 tasks, 1 acima do teto do brief: a M7 achou 10 leitores e a T9 se dividiu em T9 e T13, sem arquivo comum (emenda 2). A folga está nas formas reduzidas (T9 e T11) e na regra de dividir a T6. Se a medição "relógio depois da cota" da GM-28 pedir correção, ela não cabe aqui e abre a 2.9.2.
+São 17 tasks e 2 medições depois do replano de 2026-12-29 (seção no fim). Antes eram 13, 1 acima do teto do brief: a M7 achou 10 leitores e a T9 se dividiu em T9 e T13, sem arquivo comum (emenda 2). A folga está nas formas reduzidas (T9 e T11) e na regra de dividir a T6. Se a medição "relógio depois da cota" da GM-28 pedir correção, ela não cabe aqui e abre a 2.9.2.
 
 A linha "Para a 2.9.1" do CHANGELOG [2.9.0] é promessa pública. Dela, a 2.9.1 cumpre o REQ-PAR-1 e roda as medições S-A e S8. O resto muda de versão: é a única pergunta ao dono.
 
@@ -45,11 +45,11 @@ A linha "Para a 2.9.1" do CHANGELOG [2.9.0] é promessa pública. Dela, a 2.9.1 
 | 2a | Só 1 secundário carrega; `plano.json` só nele | O do secundário | No secundário | No secundário | T8 `issue-78`, `issue-112`, `registro-de-b-commita-em-b` |
 | 2b | Só 1 secundário carrega; `plano.json` só na raiz | O da raiz, sem aviso | No secundário | No secundário | T2 `plano-so-na-raiz-com-secundario`; T8 `proxima-com-plano-so-na-raiz` |
 | 2c | Só 1 secundário carrega; `plano.json` nos dois, diferentes | O de commit mais recente (D-G13); empate ou sem data, o da raiz | No secundário | No secundário | T2 `plano-nos-dois-vale-o-mais-recente` |
-| 3 | Nenhum checkout carrega (mesclada, branch apagada, principal em outra branch) | Raiz, como hoje, sem aviso | Recusam com o código de hoje e o comando na mensagem | Na raiz, como hoje; o `registro` avisa a branch | T2 `dirDoPlano-sem-checkout`; T8 `sem-checkout-le-e-nao-abre`, `fechar-entrega-sem-checkout`, `registro-sem-checkout-igual`; T9 `encerrar-sem-checkout-igual` |
-| 4 | 2 ou mais secundários carregam, e o principal não | Raiz, com aviso | Recusam com o código de hoje e a lista na mensagem | Na raiz, como hoje, com aviso | T2 `dirDoPlano-dois-secundarios`; T8 `fechar-entrega-sem-checkout` (2º caso) |
+| 3 | Nenhum checkout carrega (mesclada, branch apagada, principal em outra branch) | Raiz, como hoje, sem aviso | Recusam com o código de hoje e o comando na mensagem | Na raiz, como hoje; o `registro` avisa a branch, e com o principal na branch de outra entrega ou em HEAD solto não commita (nem grava, se B já o tem commitado) | T2 `dirDoPlano-sem-checkout`; T8 `sem-checkout-le-e-nao-abre`, `fechar-entrega-sem-checkout`, `registro-sem-checkout-igual`; T9 `encerrar-sem-checkout-igual` |
+| 4 | 2 ou mais secundários carregam, e o principal não | Raiz, com aviso | Recusam com o código de hoje e a lista na mensagem | Na raiz, como hoje, com aviso; o `registro`, como na linha 3 | T2 `dirDoPlano-dois-secundarios`; T8 `fechar-entrega-sem-checkout` (2º caso) |
 
-- **Códigos de recusa: os de hoje.** `abrir`: `base_fora_da_entrega`; com o principal em HEAD solto e nenhum secundário, `principal_sem_branch` (`loop-cli.test.mjs:159`). `integrar`: `base_divergente` (`integrar-principal-em-outra-base-recusa`, `loop-cli-2.test.mjs:143`). Nenhum código novo.
-- **Quem nunca recusa por checkout:** todo comando que só lê, o `contexto` (`loop.mjs:605-621`; mutação T8e), o `fechar` (mutação T8g) e o `registro` (mutação T8h).
+- **Códigos de recusa: os de hoje.** `abrir`: `base_fora_da_entrega`; `integrar`: `base_divergente` (`integrar-principal-em-outra-base-recusa`, `loop-cli-2.test.mjs:143`). Com o principal em HEAD solto e sem um secundário único, os dois dão `principal_sem_branch`, como na 2.9.0 (`loop-cli.test.mjs:159`). Git que não responde: o código de hoje onde já há um (`integrar` `excecao`, `abrir` repetido `branch_existe`); senão `git_indisponivel`, nada criado nem integrado. Nenhum código novo.
+- **Quem nunca recusa por checkout:** todo comando que só lê, o `contexto` (`loop.mjs:605-621`; mutação T8e), o `fechar` (mutação T8g) e o `registro` (mutação T15b). O `registro` tem 2 saídas sem commit, que não são recusa por checkout: principal na branch de outra entrega ou em HEAD solto ⇒ grava na raiz e responde `registro_nao_commitado` (com `registro.md` já commitado em B, ou rastreado na raiz, não grava: `registro_nao_gravado`); git sem resposta ⇒ `registro_nao_gravado`, nada gravado.
 - **Sempre na raiz principal:** diário, worktrees de task e estado.
 - **O sha da spec no `registro` não muda:** já vem do checkout da sessão (`loop.mjs:2862-2863`, preso por `loop-cli-4.test.mjs:858`).
 - **Worktree de task.** No caminho novo `<entrega>/<task>`: achada se registrada no git, com qualquer branch. No antigo `<task>`: achada se registrada, salvo na branch de task de outra entrega (`wt/<outra>-<task>`). HEAD solto, rebase parado e outra branch são achados (T2 `antiga-de-head-solto-e-achada`; T5 `head-solto-diz-a-causa`). Pasta de entrega e worktree antiga se distinguem pelo registro, não pela forma do nome.
@@ -67,7 +67,7 @@ Para cada comando, o que ele faz hoje em cada linha da tabela e o que faz com a 
 | `concluir`, `veredito`, `mutacoes`, `mutar`, `recibo` (acham a worktree; não olham a branch do principal) | funciona; = | funciona se o plano é achado; passa a funcionar | funciona; = | funciona; plano mais recente | funciona; = | funciona; = |
 | `integrar` | funciona; = | `base_divergente`; passa a funcionar | idem | idem | recusa; = | recusa; = |
 | `fechar` | funciona; = | funciona (r); =, e o `branch -d` passa a rodar no secundário | idem | idem | funciona (r); = | funciona; = |
-| `registro` | commita no principal; = | commita no principal, na branch de outra entrega; passa a commitar no secundário | idem | idem | commita no principal; =, com aviso | commita no principal; =, com aviso |
+| `registro` | commita no principal; = | commita no principal, na branch de outra entrega; passa a commitar no secundário | idem | idem | commita no principal; =, com aviso; não commita se a branch é de outra entrega ou HEAD solto | idem |
 | `decidir` (plano e `registro.md`) | funciona; = | `plano_ausente`; passa a funcionar | funciona com o registro no principal; passa a conferir o registro no secundário | idem | funciona; = | funciona; = |
 | `sombra`, relógio, Stop, medição do painel, vaga | funciona; = | não acham o plano; passam a achar (T9) | funciona; = | leem a raiz; leem o mais recente | funciona; = | funciona; = |
 | `encerrar` do dono (T9) | funciona; = | não acha o plano; passa a achar | funciona; = | lê a raiz; = (limite, emenda 6) | funciona; = | funciona; = |
@@ -119,7 +119,7 @@ Nenhuma linha em `mod`, `hooks`, skills, agents ou reference. `loop-dono.mjs:172
 | `gates/scripts/responder.mjs` | `lerPlano` (contexto montado à mão) | 144 | T8, sem mudar; 1 cena |
 | `gates/scripts/loop-dono.mjs`, `loop-espera.mjs`, `loop-veredito.mjs`, `loop-mutacoes.mjs` | recebem `deps.carregarPlano` | 211; 148, 174; 118; 215, 377 | T8, sem mudar |
 | `gates/scripts/painel.mjs` | `estadoDoPainel` (usa `carregarPlano`) | 1130 | T8, sem mudar |
-| `gates/scripts/loop-aprendizado.mjs` | `registro`, `commitarRegistro` (grava e commita em `c.raiz`) | 268, 278, 300-313 | T8 |
+| `gates/scripts/loop-aprendizado.mjs` | `registro`, `commitarRegistro` (grava e commita em `c.raiz`) | 268, 278, 300-313 | T15 |
 | `gates/scripts/harness-doctor.mjs` | `lerArvoreDeAprendizados` | 364 | T7 (dona do arquivo) |
 | `gates/scripts/entrega.mjs` | `carregarPlano` próprio; `conferirRegistro` | 125-126; 249-262 | T9 |
 | `gates/scripts/sombra.mjs` | `carregarPlano` próprio | 99-100 | T9 |
@@ -128,7 +128,7 @@ Nenhuma linha em `mod`, `hooks`, skills, agents ou reference. `loop-dono.mjs:172
 | `gates/scripts/stop-loop.mjs` | `decidir` | 556 | T13 |
 | `gates/scripts/painel-medir.mjs` | `planoDaEntrega`, `medir` | 44, 331 | T9 [inteira] |
 | `gates/scripts/loop-vaga.mjs` | `tasksDaVaga` | 639 | T9 [inteira] |
-| `gates/scripts/loop.mjs` | `leiturasOutras` (planos das outras entregas, para a contenda) | 1921 | T8, coberta pelo `carregarPlano` (l); a M7 confere |
+| `gates/scripts/loop.mjs` | `leiturasOutras` (diários das outras entregas, para a contenda; não lê plano) | 1921 | Não muda: o diário fica na raiz principal |
 | `gates/src/guarda.ts` | `versaoAlvo`; `tasksDoPlano`, usada por `entregaPublicada` | 247; 239, 297 | T13, por leitura de arquivo, sem a função da T2 |
 | `gates/src/trilha.ts` | `trilhaDe` | 430 | Não é leitor: recebe o plano pronto em `fatos.plano` |
 | `gates/src/pouso.ts` | código da ponte do mod | 464-524 | Fora: limite declarado (T12); 2.9.2 se a M7 mostrar defeito |
@@ -152,13 +152,17 @@ Descrição, aceites e mutações estão no `plano-291-r4.json`.
 | T3 | Guarda: worktree por entrega | | REQ-PAR-1 |
 | T4 | Núcleo aceita os dois caminhos | | REQ-PAR-1 |
 | T5 | CLI acha os dois caminhos | T1, T2 | REQ-PAR-1 |
-| T6 | `abrir` cria no caminho da entrega (#108) | T3, T4, T5, T7, T9 | REQ-PAR-1 |
+| T14 | Testes acham a worktree pelo disco (só teste) | T5 | REQ-PAR-1 |
+| T6 | `abrir` cria no caminho da entrega (#108) | T3, T4, T5, T7, T9, T14 | REQ-PAR-1 |
 | T7 | Banco, doctor e Stop: dois caminhos | T2 | REQ-PAR-1 |
-| T8 | Base pelo checkout da entrega (#78, #112) | T6 | REQ-PAR-1 |
+| T15 | `registro` commita só na própria entrega | T2 | REQ-PAR-1 |
+| T8 | Base pelo checkout da entrega (#78, #112) | T6, T15 | REQ-PAR-1 |
 | T9 | Leitores que partem da raiz principal: `entrega`, `sombra`, `comando-dono`, `painel-medir`, `loop-vaga` | T0b, T2 | REQ-PAR-1 |
 | T10 | O gate guarda a mensagem do teste que caiu | T1 | REQ-GAT-6 (novo, na emenda) |
-| T11 | Relógio do teto e testes que caíam por carga | T0c, T1 | REQ-GAT-5 |
-| T12 | Versão 2.9.1 e fumaça | todas | todos |
+| T11 | Checagem rápida: relógio do teto e sinais | T1 | REQ-GAT-5 |
+| T16 | Testes que caíam por espera curta (só teste) | T1, T9 | REQ-GAT-5 |
+| T17 | Fumaça das duas entregas (só teste) | T1, T8, T9, T13, T15 | REQ-PAR-1, REQ-GAT-1 |
+| T12 | Versão 2.9.1 e textos públicos | todas | todos |
 | T13 | Leitores que partem da raiz da sessão: `stop-loop`, `relogio`, `guarda`, `cartao-sessao`, `uso-subagent` | T0b, T2, T3, T7 | REQ-PAR-1 |
 
 **Como a mudança de caminho fica verde em cada passo.** Primeiro todo leitor aprende os dois caminhos (T3, T4, T5, T7), com o `abrir` ainda criando no antigo: nenhuma fixture muda e nenhum teste de fora cai. Só então a T6 troca o que o `abrir` cria e o ponteiro do `continuar`, e é a única que mexe em fixture. O que derrubava teste fora da task (M2 e M3 do review) está na task que muda o comportamento.
@@ -174,13 +178,15 @@ Depois da emenda 4, a T6 espera também a T9: as duas editam `sombra.mjs`, e a p
 | Onda | Tasks |
 |---|---|
 | 0 | T0b, T0c (medições) · T1, T2, T3, T4 |
-| 1 | T5, T7, T10, T11 |
+| 1 | T5, T7, T10, T11, T15 |
 | 1 ou 2 | T9 (depois de T0b e T2) |
-| 2 | T6, T13 |
-| 3 | T8 |
-| 4 | T12 · **publica a 2.9.1** |
+| 2 | T13, T14, T16 |
+| 3 | T6 |
+| 4 | T8 |
+| 5 | T17 |
+| 6 | T12 · **publica a 2.9.1** |
 
-- **Caminho crítico:** T1 ⇒ T5 ⇒ T6 ⇒ T8 ⇒ T12, 5 passos. A T9 corre ao lado da T5 e integra antes da T6 (emenda 4).
+- **Caminho crítico:** T1 ⇒ T5 ⇒ T14 ⇒ T6 ⇒ T8 ⇒ T17 ⇒ T12, 7 passos; com T1 e T5 integradas, faltam 5. A T9 corre ao lado da T5 e integra antes da T6 (emenda 4).
 - A M7 é lida na onda 2, pela T9: roda na onda 0. A M8 precisa da máquina sem agente em teste (P5): roda antes da onda 0.
 - Largura máxima 6 na onda 0, com 2 medições; 4 agentes em teste ao mesmo tempo, nas ondas 0 e 1.
 - A T1 é a primeira a integrar: é o defeito real. T5 e T10 abrem por P3 sobre o commit dela.
@@ -247,7 +253,7 @@ Pelo `loop.mjs` real, em `loop-caminho-entrega.test.mjs`.
 |---|---|---|
 | 1 (`issue-108`) | Entrega parada com T0 aberta no caminho antigo; entrega nova | `abrir T0` da nova passa; cada uma na sua pasta |
 | 2 | Worktree antiga aberta antes da atualização | Conclui, recebe veredito, integra e fecha |
-| 3 | `gm-1` e `GM-1` no mesmo clone | Recusa por caixa, como hoje com a task |
+| 3 | Pasta `gm-1` ao lado de `GM-1` (posta à mão: por comando o estado não se alcança); `<E>/t1` ao abrir `T1` | `worktree_existe`, como hoje com a task |
 | 4 | `abrir T1` duas vezes na mesma entrega | `ja_aberta`, no caminho novo |
 | 5 | `proxima` de task em implementação, aberta no caminho novo; no antigo (2 testes) | O ponteiro é o caminho em que a worktree está: o núcleo dá o novo e o `loop.mjs` o troca pelo que existe |
 | 6 | Worktree criada pelo `abrir` real | Os bancos vivos e o aviso do doctor a contam certo (costura com a T7) |
@@ -261,13 +267,14 @@ Pelo `loop.mjs` real, em `loop-base-entrega.test.mjs`. A coluna "Linha" é a da 
 | Cena | Linha | Estado | Resultado |
 |---|---|---|---|
 | 1 (`issue-78`) | 1 e 2a | A no principal e B num secundário, cada uma com T1 | As duas abrem e integram; cada commit só na branch da sua entrega |
-| 2 (`registro-de-b-commita-em-b`) | 2a | `registro --entrega B`, com A no principal | Grava e commita só na branch de B; HEAD, árvore e índice de A iguais |
+| 2 (`registro-de-b-commita-em-b`, na T15) | 2b e 2c; a 2a vai na cena 1 | `registro --entrega B`, com A no principal | Grava e commita só na branch de B; HEAD, árvore e índice de A iguais |
 | 3 (`issue-112`) | 2a | Sessão com cwd no secundário, na branch da entrega | Abre e integra lá; o principal fica igual em HEAD, árvore e índice |
 | 4 (`proxima-com-plano-so-na-raiz`) | 2b | Entrega num secundário, plano só na raiz | `proxima` rodado do secundário responde `despachar`, como hoje |
 | 5 | 2c | `plano.json` na raiz e no secundário, diferentes | Vale o de commit mais recente, com aviso |
 | 6 (`sem-checkout-le-e-nao-abre`) | 3 | Entrega mesclada; principal em outra branch | `proxima` e `responder` leem da raiz; `abrir` dá `base_fora_da_entrega`; `integrar` dá `base_divergente`; nada criado |
 | 7 (`fechar-entrega-sem-checkout`) | 3 e 4 | Task aberta; principal na branch de outra entrega; depois, com 2 secundários (2 testes) | `fechar` dá `ok`; worktree e branch removidas, como hoje |
-| 8 (`registro-sem-checkout-igual`) | 3 | Principal numa branch que não é da entrega; nenhum secundário | Grava e commita na raiz, como hoje, e avisa a branch |
+| 8 (`registro-sem-checkout-igual`, na T15) | 3 | Principal em `main` ou `next`; nenhum secundário | Grava e commita na raiz, como hoje, e avisa a branch |
+| 8b (`registro-nao-commita-em-outra-entrega`, na T15) | 3 e 4 | Principal na branch de outra entrega, ou em HEAD solto | Grava na raiz, não commita: `registro_nao_commitado`, com a branch e a saída. Com `registro.md` já commitado em B: `registro_nao_gravado`, nada gravado |
 | 9 | 4 | Entrega em 2 secundários | Leitura segue, com aviso; `abrir` e `integrar` recusam com o código de hoje e a lista |
 | 10 | 1 | Entrega no principal, e branch auxiliar com o mesmo id em outra worktree | Igual a hoje |
 | 11 | 2a | O checkout da entrega deixa a branch durante o `integrar` | `base_divergente`, sem merge nem evento |
@@ -320,9 +327,9 @@ Pelos scripts reais, em `leitores-plano-checkout.test.mjs`. Estado, salvo onde d
 | Incógnita | Como se resolve | Desistência |
 |---|---|---|
 | Leitores do plano | M7 (T0b), matriz comando × plano e diário, nas 3 situações | Leitor que só funcione com mudança no mod, na ponte ou com evento novo sai da T9 e vira limite; 3 ou mais ⇒ T9 reduzida a 3 scripts |
-| Causa das 3 quedas | M8 (T0c), 20 voltas sob carga e atraso injetado | Por teste: 0 queda em 20 e nenhum atraso que o derrube ⇒ sai da T11 e fica no backlog. "nenhum" ⇒ a T11 abre só com `lib/rapidos.mjs` |
+| Causa das 3 quedas | M8 (T0c), fase A: os pontos com atraso injetado, 3 de 3. A queda dos sinais, que a M8 não injetou, foi reproduzida à parte: defeito do produto (T11) | A T16 não espera a fase B; se ela rodar, só acrescenta frequência |
 | A corrida na CI ter outra causa | O teste novo da T1 roda no CI adiantado (P20), em Linux | Cair no Linux com a mesma assinatura ⇒ a T1 não integra; medir o `ps` no Ubuntu antes de nova rodada |
-| Quantas fixtures a T6 muda | A T6 roda a suíte inteira 1 vez | Mais de 15 ⇒ divide em produto com helper e fixtures, por emenda, as duas verdes |
+| Quantas fixtures a T6 muda | A T14 tira o caminho das fixtures antes e ensaia a troca | Resolvida pela divisão: na T6 muda 1 linha do helper e as asserções que o ensaio listar |
 | "Relógio depois da cota" (plano da GM-28, "Medir durante", item 1) | O orquestrador tem o fato; não achei no registro | Se não retomou sozinha, a correção não cabe nas 12: abre a 2.9.2, e o dono é avisado |
 
 ## Costura (P9)
@@ -332,7 +339,7 @@ Pelos scripts reais, em `leitores-plano-checkout.test.mjs`. Estado, salvo onde d
 | `caminhoDaWorktree`, `acharWorktree` | T2 | CLI (T5, T6), banco, doctor e Stop (T7). A guarda não: lê o registro por conta própria | `issue-108`; `banco-e-doctor-no-caminho-novo` |
 | Isenção de 2 níveis | T3 | `abrir` (T6) | `guarda-aceita-a-worktree-do-abrir`, no teste da T6, pelo `dist/guarda.js` |
 | `checkoutParaEscrever`, `dirDoPlano` | T2 | `loop.mjs` (T8), scripts (T7, T9) | `issue-78`; `decidir-le-plano-e-registro-do-checkout` |
-| `registro.md` commitado no checkout da entrega | T8 | `decidir` (T9) | `fumaca-gm37-duas-entregas`, na T12: é a única que atravessa as duas, porque a T9 não espera a T8 |
+| `registro.md` commitado no checkout da entrega | T15 | `decidir` (T9) | `fumaca-gm37-duas-entregas`, na T17: é a única que atravessa as duas, porque a T9 não espera a T15 |
 | Trava da marca | T1 | `gate-task.mjs`, `mutar`, `recurso limpar` | `fumaca-gm37-dois-gates-uma-marca` |
 | Mensagem da falha no relato | T10 | `integrar` (relato) | `gate-vermelho-traz-a-mensagem`, pelo `gate-task.mjs` real |
 
@@ -393,8 +400,8 @@ Por que a regra não entra: ela libera merge com gate vermelho, e por ela o test
 
 ## Riscos
 
-- **A T6 mexe no caminho que 28 arquivos de teste montam.** É a task mais larga (2,1 MB de arquivos no escopo, quase tudo fixture candidata). Roda a suíte inteira; acima de 15 fixtures mudadas, divide.
-- **A T8 muda onde o `integrar` faz o merge e onde o `registro` commita.** Erro aqui põe commit na branch errada. As cenas 1 e 2 comparam as branches commit a commit; as mutações T8a e T8c são exatamente esses erros.
+- **A T6 mexe no caminho que 28 arquivos de teste montam.** É a task mais larga (2,1 MB de arquivos no escopo, quase tudo fixture candidata). A T14 muda as fixtures antes, com o produto parado, e as duas rodam a suíte inteira.
+- **A T8 muda onde o `integrar` faz o merge e onde o `registro` commita.** Erro aqui põe commit na branch errada. As cenas 1 e 2 comparam as branches commit a commit; as mutações T8a e T15a são exatamente esses erros.
 - **O contrato já errou 2 vezes por recusar o que hoje funciona.** A tabela "Ataque ao contrato" vai inteira no brief da Sombra da T2 e da T8, e o revisor de cada uma a recebe como lista de sondas.
 - **`bancosVivos` muda de regra.** Hoje, de propósito, uma worktree viva de mesma task em outra entrega protege o banco ("erra para o lado de não listar", `db-template.mjs:284-285`). No caminho novo a entrega é conhecida e a conta fica exata; no antigo, a regra de hoje fica. A Sombra da T7 confere.
 - **Plano em dois lugares.** Entrega com `plano.json` na raiz e outro, diferente, num checkout secundário passa a ler o de commit mais recente, com aviso; hoje lê sempre o da raiz. Vai em "Para quem já usa".
@@ -408,7 +415,7 @@ Por que a regra não entra: ela libera merge com gate vermelho, e por ela o test
 2. **S8 (agente retomado, #103).** Sessão real: agente retomado por `SendMessage` aparece em `$.agent.list`?
 3. **Regra do teste alheio, só leitura.** Sobre os relatos `integrar-*.json` e `.medida.json` das GM-33, 34, 35, 36 e 28: para cada tentativa que caiu, o teste era de arquivo fora da task? Passou isolado? A regra a teria deixado integrar? Algum era defeito real? Tabela com os pares certos e errados. Desistência: 1 defeito real que passaria ⇒ a regra não vai a plano nenhum.
 4. **Entrada do Stop com integração viva.** Com `espera declarar suite_longa` e o `integrar` rodando, guardar a entrada e a saída do Stop em 3 turnos curtos.
-5. **Sessão real num checkout secundário**, depois da T9: 1 task de ponta a ponta. É a prova da #112 que a fumaça sem modelo não dá, e mede o mod e a ponte.
+5. **Sessão real num checkout secundário**, depois da T8 (antes dela o `abrir` recusa), com o plugin da branch: 1 task de ponta a ponta. É a prova da #112 que a fumaça sem modelo não dá, e mede o mod e a ponte.
 6. **Repetir a S-M** (pendência da 2.9.0).
 
 ## Volta à 2.9.0
@@ -438,3 +445,21 @@ Aprovado sem BLOCKER nem MAJOR, com 8 MINOR. Os que mudam trabalho entraram na d
 - **T2 e T6:** worktree apagada à mão (`prunable`) não conta. Aceite `worktree-podre-nao-conta`.
 - **T2:** no empate da D-G13, o aviso diz qual plano foi lido e que o outro tem mudança sem commit.
 - **Tabela "Ataque ao contrato", linha 2a, coluna "hoje":** `abrir`, `fechar` e `registro` dão `plano_ausente` hoje (rodado pelo revisor). O contrato não muda: a 2.9.1 passa a funcionar ali.
+
+## Replano de 2026-12-29: T6, T8, T11 e T12
+
+Saiu da leitura independente do plano. Em conflito com o texto acima, vale o `plano.json` e depois esta seção.
+
+| Era | Vira | Por quê |
+|---|---|---|
+| T6 | T14 (testes, antes) e T6 | A parte larga vira mudança só de teste, verde antes e depois. As 2 chamadas da Sombra ficam na T6: separá-las não abre nada mais cedo |
+| T8 | T15 (`registro`) e T8 | O `registro` é outro arquivo e não espera a fila do `loop.mjs` |
+| T11 | T11 (produto) e T16 (testes) | O produto não depende da M8 |
+| T12 | T17 (fumaça) e T12 (textos) | A costura entre T8 e T9 aparece uma onda antes dos textos |
+
+- **`registro` nunca commita na branch de outra entrega.** Regra e cenas na T15; muda a spec (REQ-PAR-1).
+- **Leituras da raiz que a T8 leva ao checkout da entrega:** as 5 que a leitura achou e mais 6: `gates.rapidos` no `concluir` (`loop.mjs:1003`), a config do `fechar` (:1210), a do `iniciar` (:1821), a do `proxima` (:2060), a spec da reancoragem (:2152) e o comando `mutacoes` fora do escopo (`loop-mutacoes.mjs:430-442`). `lerBaseDaEntrega` não entra: lê `origin` (`lib/config.mjs:188-198`).
+- **O `branch -d` do desfazer do `abrir`** (:1127) roda no checkout da entrega, como o do `fechar`.
+- **A queda dos sinais no CI é defeito do produto** (ouvintes registrados depois do `spawn`), reproduzida 3 de 3 com atraso injetado no macOS e 0 de 3 com o conserto. No Linux, suposto até o CI.
+- **Aviso do plano escolhido por data** (linha 2c): quem o compõe é a T8; a T2 só avisa no empate.
+- As 8 mutações antigas que a T5 deslocou, e as 5 que a T8 desloca, são consertadas na T8, a última a editar os dois arquivos.
