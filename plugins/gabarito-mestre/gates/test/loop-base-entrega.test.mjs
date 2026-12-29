@@ -1,0 +1,774 @@
+// GM-37 T8 (REQ-PAR-1, #78, #112): de que checkout a entrega é lida e em qual `abrir`, `integrar` e `fechar` escrevem. Pelo `loop.mjs` real, git real, secundário com espaço no caminho.
+// A = GM-10 (a entrega do checkout principal), B = GM-20 (a do secundário). O diário das duas fica na raiz principal. O `registro` tem suíte própria: `registro-base-entrega.test.mjs`.
+// MUTAÇÕES PRESCRITAS: `test/mutacoes/gm37-t8.json`.
+import { test, describe } from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import * as diario from '../dist/diario.js';
+import { carregarPlano, integrarComGate } from '../scripts/loop.mjs';
+import { estadoDoPainel } from '../scripts/painel.mjs';
+import { marcaPronto } from '../scripts/db-template.mjs';
+import { esquecerWorktrees } from '../lib/base-entrega.mjs';
+import { AQUI, CONFIG_PADRAO, GIT_REAL, ambiente, comOrigin, g, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
+
+const B = 'GM-20';
+const RAMO_A = 'enabler/GM-10-loop';
+const RAMO_B = 'enabler/GM-20-b';
+const REL_B = join('.harness', 'entregas', B, 'plano.json');
+const MUT_FORA = '.harness/mut-T1.json';
+const TASKS = [{ id: 'T1', deps: [], arquivos: ['src/b1.txt'] }, { id: 'T2', deps: [], arquivos: ['src/b2.txt'] }];
+const PLANO_B = planoDe(TASKS, B);
+const comRapidos = (cmd) => ({ ...CONFIG_PADRAO, gates: { ...CONFIG_PADRAO.gates, rapidos: [{ nome: 'marca', cmd }] } });
+const SEM_SUITES = { loop: { slots: 2 } };
+
+const ok = (r, rotulo = '') => { assert.equal(r.rc, 0, `${rotulo} ${r.out}${r.err}`); return r.j; };
+const recusa = (r, erro) => { assert.deepEqual([r.rc, r.j?.ok, r.j?.erro], [1, false, erro], r.out + r.err); return r.j.mensagem; };
+const tem = (m, ...partes) => { for (const p of partes) assert.ok(m.includes(p), `faltou "${p}" em: ${m}`); };
+const topo = (dir, ref = 'HEAD') => g(dir, 'rev-parse', ref).trim();
+/** HEAD, branch, índice, árvore e status de um checkout: o que não pode mudar no de A. */
+const foto = (dir) => ({
+  head: topo(dir), branch: g(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), indice: g(dir, 'ls-files', '-s'), diff: g(dir, 'diff', 'HEAD'),
+  status: g(dir, 'status', '--porcelain', '--untracked-files=all'),
+});
+const escreverJson = (arq, v) => { mkdirSync(dirname(arq), { recursive: true }); writeFileSync(arq, typeof v === 'string' ? v : JSON.stringify(v)); };
+
+/**
+ * A no principal e B em `n` secundários (o 1º em RAMO_B). `plano`: 'b' (só no secundário, linha 2a), 'raiz' (só na raiz, 2b). `configB`: commitada em B, a de A é `configA`.
+ * B tem sempre 1 commit que A não tem, então `git branch -d` de uma branch de B recusa no principal.
+ */
+function cena({ configA = CONFIG_PADRAO, configB = CONFIG_PADRAO, plano = PLANO_B, onde = 'b', n = 1 } = {}) {
+  const amb = ambiente({ config: configA });
+  const base = novoTmp('t8 b-');
+  const c = { amb, base, b: join(base, 'wt b'), dirB: join(amb.dir, dirname(REL_B)) };
+  if (n > 0) {
+    g(amb.dir, 'worktree', 'add', '-q', '-b', RAMO_B, c.b);
+    escreverJson(join(c.b, 'harness.config.json'), configB);
+    writeFileSync(join(c.b, 'src', 'so-em-b.txt'), 'b\n');
+    g(c.b, 'add', '-A');
+    g(c.b, 'commit', '-q', '-m', 'chore(GM-20): base de B');
+  }
+  if (n > 1) { c.b2 = join(base, 'wt b2'); g(amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-20-c', c.b2); }
+  c.dirPlano = join(onde === 'b' ? c.b : amb.dir, dirname(REL_B));
+  escreverJson(join(c.dirPlano, 'plano.json'), plano);
+  mkdirSync(c.dirB, { recursive: true });
+  c.cli = (args, o = {}) => amb.cli([...args, '--entrega', B], o);
+  c.eventos = () => diario.ler(c.dirB);
+  c.tipos = () => c.eventos().map((e) => e.tipo);
+  c.wt = (t) => join(amb.dir, '.harness', 'worktrees', B, t);
+  c.commit = (t, arquivo = `src/b${t.slice(1)}.txt`, texto = 'x\n') => { escreverJson(join(c.wt(t), arquivo), texto); g(c.wt(t), 'add', arquivo); g(c.wt(t), 'commit', '-q', '-m', 'feat(GM-20): trabalho'); };
+  c.temBranch = (t) => amb.branches().includes(`wt/${B}-${t}`);
+  c.concluir = (t, o = {}) => {
+    ok(c.cli(['abrir', t], o), `abrir ${t}`);
+    ok(c.cli(['iniciar', t, 'implementador'], o), `iniciar ${t}`);
+    c.commit(t);
+    ok(c.cli(['concluir', t], o), `concluir ${t}`);
+  };
+  c.aprovar = (t, o = {}) => {
+    c.concluir(t, o);
+    ok(c.cli(['iniciar', t, 'revisor'], o), `revisor ${t}`);
+    ok(c.cli(['veredito', t, 'APROVADO', '1', '0', '0'], o), `veredito ${t}`);
+  };
+  return c;
+}
+/** Commita o `plano.json` em `dir` com a data `quando` (o `.gitignore` do ambiente ignora a pasta). */
+function commitarPlano(dir, plano, quando) {
+  escreverJson(join(dir, REL_B), plano);
+  g(dir, 'add', '-f', REL_B);
+  const r = spawnSync('git', ['-C', dir, 'commit', '-q', '-m', 'docs(GM-20): plano'], { encoding: 'utf8', env: { ...process.env, GIT_COMMITTER_DATE: quando, GIT_AUTHOR_DATE: quando } });
+  assert.equal(r.status, 0, r.stderr);
+}
+/** Nada mudou nos dois checkouts, nas branches, nas worktrees nem no diário de B, menos `operacao.falhou` (o registro da própria recusa). */
+const estado = (c) => ({
+  a: foto(c.amb.dir), b: existsSync(join(c.b, '.git')) ? foto(c.b) : null, refs: g(c.amb.dir, 'for-each-ref', '--format=%(refname) %(objectname)'),
+  wts: g(c.amb.dir, 'worktree', 'list', '--porcelain'), eventos: c.tipos().filter((t) => t !== 'operacao.falhou'),
+});
+/** `integrar` em processo com o gate trocado por `durante` (roda no lugar da suíte) e o resultado verde; `env` do ambiente, restaurado no fim. */
+async function integrarNoMeio(c, durante) {
+  const antes = { ...process.env };
+  Object.assign(process.env, c.amb.env);
+  let usos = 0;
+  const avaliar = async () => { usos += 1; durante(); return { reprova: 0, alertas: 0, relato: [], suites: 1, testes: 1, mutacoes: 0, semContagem: 0 }; };
+  try {
+    esquecerWorktrees();
+    const r = await integrarComGate(c.amb.dir, 'T1', { avaliar, entrega: B });
+    assert.equal(usos, 1, `o gate rodou 1 vez: ${JSON.stringify(r)}`);
+    return r;
+  } finally {
+    for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
+    Object.assign(process.env, antes);
+    esquecerWorktrees();
+  }
+}
+
+describe('duas entregas no mesmo repositório', () => {
+  test('issue-78: A no principal e B num secundário com o plano só nele ⇒ as duas abrem, integram e registram, cada commit só na branch da sua entrega', () => {
+    const c = cena();
+    const { amb } = c;
+    const [a0, b0] = [topo(amb.dir, RAMO_A), topo(amb.dir, RAMO_B)];
+    assert.equal(existsSync(join(c.dirB, 'plano.json')), false, 'o plano de B não está na raiz');
+    amb.aprovar('T1');
+    c.aprovar('T1');
+    ok(amb.cli(['integrar', 'T1']), 'integrar A');
+    const i = ok(c.cli(['integrar', 'T1']), 'integrar B');
+    assert.deepEqual([i.base, i.merge, i.fechada], [RAMO_B, true, true]);
+    const so = (ramo, desde) => g(amb.dir, 'diff', '--name-only', desde, ramo).trim().split('\n').filter(Boolean);
+    assert.deepEqual(so(RAMO_A, a0), ['src/t1.txt']);
+    assert.deepEqual(so(RAMO_B, b0), ['src/b1.txt']);
+    assert.equal(foto(c.b).status, '', 'o merge também atualizou a árvore de B');
+    const r = ok(c.cli(['registro']), 'registro B');
+    assert.equal(r.checkout, c.b);
+    assert.deepEqual(so(RAMO_A, a0), ['src/t1.txt'], 'o registro de B não entrou em A');
+    const texto = g(amb.dir, 'show', `${RAMO_B}:.harness/entregas/${B}/registro.md`);
+    assert.match(texto, /T1/);
+    assert.equal(c.eventos().filter((e) => e.tipo === 'task.integrada').length, 1);
+    assert.equal(existsSync(join(c.b, '.harness', 'entregas', B, 'events.loop.jsonl')), false, 'o diário fica na raiz principal');
+    ok(amb.cli(['registro']), 'registro A');
+    assert.deepEqual(so(RAMO_B, b0).sort(), ['.harness/entregas/GM-20/registro.md', 'src/b1.txt'], 'o registro de A não entrou em B');
+  });
+
+  for (const [nome, opcoes, antes] of [
+    ['plano só no secundário', {}, () => {}],
+    ['plano só na raiz (2b)', { onde: 'raiz' }, () => {}],
+    ['principal em HEAD solto', {}, (c) => g(c.amb.dir, 'checkout', '-q', '--detach')],
+  ]) {
+    test(`issue-112: sessão dentro do secundário, ${nome} ⇒ abre e integra lá; o principal fica igual`, () => {
+      const c = cena(opcoes);
+      antes(c);
+      const a = foto(c.amb.dir);
+      const b0 = topo(c.b);
+      c.cli = (args, o = {}) => c.amb.cli(args, { cwd: c.b, ...o }); // a entrega sai da branch do checkout, sem --entrega
+      const ab = ok(c.cli(['abrir', 'T1']));
+      assert.deepEqual([ab.base, ab.worktree, topo(c.wt('T1'))], [RAMO_B, c.wt('T1'), b0]);
+      assert.equal('aviso' in ab, false, JSON.stringify(ab));
+      ok(c.cli(['fechar', 'T1']));
+      c.aprovar('T1');
+      const i = ok(c.cli(['integrar', 'T1']));
+      assert.deepEqual([i.base, i.sha, topo(c.b)], [RAMO_B, topo(c.b), i.sha]);
+      assert.notEqual(i.sha, b0);
+      assert.equal(readFileSync(join(c.b, 'src', 'b1.txt'), 'utf8'), 'x\n');
+      assert.deepEqual(foto(c.amb.dir), a, 'HEAD, árvore e índice de A iguais');
+      assert.equal(c.temBranch('T1'), false);
+    });
+  }
+
+  test('branch-auxiliar-nao-muda-nada: o principal carrega A e outra worktree tem uma branch com o mesmo id ⇒ plano, base e merge no principal', () => {
+    const amb = ambiente();
+    const aux = join(novoTmp('t8 aux-'), 'wt aux');
+    g(amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-10-aux', aux);
+    escreverJson(join(aux, '.harness/entregas/GM-10/plano.json'), planoDe([{ id: 'T9', deps: [], arquivos: ['z'] }]));
+    const antes = foto(aux);
+    amb.aprovar('T1');
+    const i = ok(amb.cli(['integrar', 'T1']));
+    assert.deepEqual([i.base, 'aviso' in i, topo(amb.dir)], [RAMO_A, false, i.sha]);
+    assert.deepEqual(foto(aux), antes);
+  });
+});
+
+describe('le-tudo-do-checkout-da-entrega: nada de B vem da árvore de A', () => {
+  test('le-tudo-do-checkout-da-entrega: o proxima e o abrir conferem com a config do commit de B; sem gates.suites em A, B despacha e abre', () => {
+    const c = cena({ configA: SEM_SUITES });
+    const p = ok(c.cli(['proxima', '--vivos', '0']));
+    assert.deepEqual([p.acao.tipo, p.acao.itens?.map((i) => i.task)], ['despachar', ['T1', 'T2']], JSON.stringify(p));
+    ok(c.cli(['abrir', 'T1']));
+  });
+
+  test('le-tudo-do-checkout-da-entrega: o contrário (B sem gates.suites) ⇒ o proxima não despacha e o abrir recusa, os dois dizendo em que checkout conferiram', () => {
+    const c = cena({ configB: SEM_SUITES });
+    const p = ok(c.cli(['proxima', '--vivos', '0']));
+    assert.deepEqual(p.acao, { tipo: 'esperar', motivo: 'plano_nao_executavel' });
+    tem(p.aviso.find((x) => x.startsWith('plano_nao_executavel')) ?? '', `no checkout ${c.b}`);
+    tem(recusa(c.cli(['abrir', 'T1']), 'plano_nao_executavel'), `no checkout ${c.b}`);
+    assert.equal(c.temBranch('T1'), false);
+  });
+
+  test('le-tudo-do-checkout-da-entrega: a conferência procura os arquivos do plano no checkout de B (mutações fora do escopo só nele)', () => {
+    const plano = planoDe([{ ...TASKS[0], mutacoes: 'docs/mut.json' }], B);
+    const c = cena({ plano });
+    escreverJson(join(c.b, 'docs/mut.json'), [{ nome: 'm', arquivo: 'src/b1.txt', de: 'x', para: 'y', teste: 'grep -q x src/b1.txt' }]);
+    assert.equal(ok(c.cli(['proxima', '--vivos', '0'])).acao.tipo, 'despachar');
+    ok(c.cli(['abrir', 'T1']));
+  });
+
+  test('le-tudo-do-checkout-da-entrega: o modelo do papel no proxima e no iniciar é o da config de B', () => {
+    const c = cena({ configA: { ...CONFIG_PADRAO, orquestracao: { modelos: { implementador: 'opus' } } }, configB: { ...CONFIG_PADRAO, orquestracao: { modelos: { implementador: 'haiku' } } } });
+    assert.equal(JSON.stringify(ok(c.cli(['proxima', '--vivos', '0'])).acao.itens[0].modelo).includes('haiku'), true);
+    ok(c.cli(['abrir', 'T1']));
+    ok(c.cli(['iniciar', 'T1', 'implementador']));
+    assert.equal(c.eventos().find((e) => e.tipo === 'task.iniciada').dados.modelo, 'haiku');
+  });
+
+  test('le-tudo-do-checkout-da-entrega: a config de B que não se lê recusa dizendo o checkout', () => {
+    for (const [texto, diz] of [['{', 'inválido'], ['[]', 'a raiz não é um objeto']]) {
+      const c = cena();
+      writeFileSync(join(c.b, 'harness.config.json'), texto);
+      tem(recusa(c.cli(['proxima', '--vivos', '0']), 'config_invalida'), `harness.config.json no checkout ${c.b}`, diz);
+    }
+    const c = cena();
+    rmSync(join(c.b, 'harness.config.json'));
+    mkdirSync(join(c.b, 'harness.config.json'));
+    tem(recusa(c.cli(['proxima', '--vivos', '0']), 'config_invalida'), `harness.config.json no checkout ${c.b} ilegível`);
+  });
+
+  test('le-tudo-do-checkout-da-entrega: o concluir roda os gates.rapidos de B, não os de A', () => {
+    const c = cena({ configA: comRapidos('exit 7'), configB: comRapidos('echo b >> "$TMPDIR/rapido-de-b"') });
+    c.concluir('T1');
+    const d = cena({ configA: CONFIG_PADRAO, configB: comRapidos('exit 7') });
+    ok(d.cli(['abrir', 'T1']));
+    ok(d.cli(['iniciar', 'T1', 'implementador']));
+    d.commit('T1');
+    recusa(d.cli(['concluir', 'T1']), 'rapido_vermelho');
+  });
+
+  test('le-tudo-do-checkout-da-entrega: o abrir clona e o fechar solta o banco da config de B', () => {
+    const c = cena();
+    escreverJson(join(c.b, 'harness.config.json'), { ...CONFIG_PADRAO, db: { psql: [process.execPath, c.amb.psql], template: 'gm_tpl' } });
+    g(c.b, 'commit', '-qam', 'chore(GM-20): db');
+    writeFileSync(c.amb.estado, JSON.stringify({ dbs: { postgres: {}, gm_tpl: { comment: marcaPronto('S1'), template: true } } }));
+    const antes = c.amb.bancos();
+    const { banco } = ok(c.cli(['abrir', 'T1']));
+    assert.deepEqual(c.amb.bancos().filter((x) => !antes.includes(x)), [banco]);
+    assert.notEqual(ok(c.cli(['fechar', 'T1'])).banco, 'n/a');
+    assert.deepEqual(c.amb.bancos(), antes, 'o banco clonado saiu');
+  });
+
+  test('le-tudo-do-checkout-da-entrega: o iniciar revisor acha os merges da task contra a branch de B', () => {
+    const c = cena();
+    ok(c.cli(['abrir', 'T1']));
+    ok(c.cli(['iniciar', 'T1', 'implementador']));
+    // A ganha um merge que B já tem: contra a base certa (B) a task não tem merge próprio; contra a de A teria o de B
+    g(c.b, 'checkout', '-q', '-b', 'lado', 'HEAD~1');
+    writeFileSync(join(c.b, 'src', 'lado.txt'), 'l\n');
+    g(c.b, 'add', '-A');
+    g(c.b, 'commit', '-q', '-m', 'chore(GM-20): lado');
+    g(c.b, 'checkout', '-q', RAMO_B);
+    g(c.b, 'merge', '-q', '--no-ff', '-m', 'merge(GM-20): lado', 'lado');
+    g(c.wt('T1'), 'merge', '-q', '--ff-only', RAMO_B);
+    c.commit('T1');
+    ok(c.cli(['concluir', 'T1']));
+    const r = ok(c.cli(['iniciar', 'T1', 'revisor']));
+    assert.equal('merges' in r, false, JSON.stringify(r));
+    assert.doesNotMatch(JSON.stringify(r.aviso ?? []), /merges da task não conferidos/);
+  });
+
+  test('le-tudo-do-checkout-da-entrega: a emenda com REQ fora da spec de B sai ancorada na task, no proxima e no fila listar', () => {
+    const plano = { ...planoDe([{ ...TASKS[0], reqs: ['REQ-B-9'] }, TASKS[1]], B), spec: 'docs/spec.md' };
+    const c = cena({ plano });
+    escreverJson(join(c.b, 'docs/spec.md'), '# Spec\n\n**REQ-B-1** só este.\n');
+    escreverJson(join(c.amb.dir, 'docs/spec.md'), '# Spec\n\n**REQ-B-9** a de A tem.\n');
+    comOrigin(c.amb, { sombra: { julga_emendas: true } });
+    const r = diario.append(c.dirB, 'emendas', { ts: '2026-01-01T00:00:01.000Z', autor: 't@t', sessao: 'emendas', agente: 'orquestrador', tipo: 'emenda.proposta', dados: { req: 'REQ-B-9', task: 'T1', diff: 'd', fato: 'f', alternativa: 'a', evidencia: 'e', causa: 'tecnica', arquivos: ['docs/x.md'] } });
+    assert.ok(r.ok, JSON.stringify(r));
+    for (const [cmd, itens] of [[['proxima', '--vivos', '0'], (j) => j.acao.itens], [['fila', 'listar'], (j) => j.itens]]) {
+      const item = itens(ok(c.cli(cmd))).find((i) => i.tipo === 'emenda');
+      assert.match(item?.comando ?? '', /perguntar --task T1 /, cmd.join(' '));
+    }
+  });
+});
+
+describe('mutacoes-fora-do-escopo: um arquivo só, no checkout da entrega', () => {
+  const MUT = [{ nome: 'm1', arquivo: 'src/b1.txt', de: 'x', para: 'y', teste: 'grep -q x src/b1.txt' }];
+  const planoMut = (id = B, arquivo = 'src/b1.txt') => planoDe([{ id: 'T1', deps: [], arquivos: [arquivo], mutacoes: MUT_FORA }], id);
+  const preparar = (c) => { ok(c.cli(['abrir', 'T1'])); ok(c.cli(['iniciar', 'T1', 'implementador'])); };
+  const de = (c, lista) => { const f = join(c.amb.tmpSistema, 'de.json'); escreverJson(f, lista); return f; };
+  const cenaMut = (o = {}) => { const c = cena({ plano: planoMut(), ...o }); escreverJson(join(c.b, MUT_FORA), MUT); return c; };
+
+  test('mutacoes-fora-do-escopo: o comando grava em B e nada em A; o revisor, o mutar e o integrar leem de lá', () => {
+    const c = cenaMut();
+    const outra = { ...MUT[0], nome: 'm2', para: 'z' };
+    escreverJson(join(c.amb.dir, MUT_FORA), [{ ...MUT[0], de: 'nao existe' }]); // o da raiz reprovaria o gate
+    const naRaiz = readFileSync(join(c.amb.dir, MUT_FORA), 'utf8');
+    preparar(c);
+    const r = ok(c.cli(['mutacoes', 'T1', '--de', de(c, [...MUT, outra])]));
+    assert.deepEqual([r.gravado_em, r.checkout, r.total], ['checkout', c.b, 2]);
+    assert.deepEqual(JSON.parse(readFileSync(join(c.b, MUT_FORA), 'utf8')), [...MUT, outra]);
+    assert.equal(readFileSync(join(c.amb.dir, MUT_FORA), 'utf8'), naRaiz);
+    c.commit('T1');
+    ok(c.cli(['concluir', 'T1']));
+    ok(c.cli(['iniciar', 'T1', 'revisor']));
+    const m = ok(c.cli(['mutar', 'T1', 'm2']));
+    assert.equal(m.resultados[0].resultado, 'morta');
+    ok(c.cli(['veredito', 'T1', 'APROVADO', '1', '0', '0']));
+    assert.deepEqual(ok(c.cli(['integrar', 'T1'])).mutacoes, { total: 2, mortas: 2 });
+  });
+
+  test('mutacoes-fora-do-escopo: sem o arquivo em B, o revisor e o mutar recusam dizendo o checkout, mesmo com um na raiz', () => {
+    const c = cenaMut();
+    escreverJson(join(c.amb.dir, MUT_FORA), MUT);
+    c.concluir('T1');
+    rmSync(join(c.b, MUT_FORA));
+    tem(recusa(c.cli(['iniciar', 'T1', 'revisor']), 'mutacoes_invalidas'), `no checkout ${c.b}`);
+    tem(recusa(c.cli(['mutar', 'T1', 'm1']), 'mutacoes_invalidas'), `no checkout ${c.b}`);
+  });
+
+  test('mutacoes-fora-do-escopo: a config que confere a lista é a de B (a recusa por banco sem restauro sai só com ela)', () => {
+    const banco = { ...CONFIG_PADRAO, gates: { ...CONFIG_PADRAO.gates, banco: ['src/b1.txt'] } };
+    const c = cenaMut({ configB: banco });
+    escreverJson(join(c.b, 'harness.config.json'), CONFIG_PADRAO); // o abrir confere pela do commit e pela local: solta só para abrir
+    const d = cenaMut({ configA: banco });
+    preparar(d);
+    ok(d.cli(['mutacoes', 'T1', '--de', de(d, [...MUT, { ...MUT[0], nome: 'm2' }])]), 'a de A não vale');
+    escreverJson(join(c.b, 'harness.config.json'), banco);
+    const m = recusa(c.cli(['mutacoes', 'T1', '--de', de(c, [...MUT, { ...MUT[0], nome: 'm2' }])]), 'mutacoes_invalidas');
+    assert.match(m, /banco/);
+  });
+
+  test('mutacoes-fora-do-escopo: link no checkout de B que sai dele recusa, também se cai na raiz principal', () => {
+    const c = cena({ plano: planoDe([{ ...TASKS[0], mutacoes: 'lig/mut.json' }], B) });
+    mkdirSync(join(c.amb.dir, 'fora de b'));
+    assert.equal(spawnSync('ln', ['-s', join(c.amb.dir, 'fora de b'), join(c.b, 'lig')]).status, 0);
+    recusa(c.cli(['mutacoes', 'T1', '--de', de(c, MUT)]), 'caminho_fora_da_raiz');
+    assert.equal(existsSync(join(c.amb.dir, 'fora de b', 'mut.json')), false);
+  });
+
+  test('mutacoes-fora-do-escopo: com a entrega no principal grava na raiz, como hoje, sem o campo checkout', () => {
+    const amb = ambiente({ plano: planoMut('GM-10', 'src/t1.txt') });
+    const lista = [{ ...MUT[0], arquivo: 'src/t1.txt', teste: 'grep -q x src/t1.txt' }];
+    const r = ok(amb.cli(['mutacoes', 'T1', '--de', de({ amb }, lista)]));
+    assert.deepEqual([r.gravado_em, 'checkout' in r], ['raiz', false]);
+    assert.deepEqual(JSON.parse(readFileSync(join(amb.dir, MUT_FORA), 'utf8')), lista);
+  });
+});
+
+describe('que plano vale', () => {
+  const SO = (id) => planoDe([{ id, deps: [], arquivos: [`src/${id.toLowerCase()}.txt`] }], B);
+  const despacha = (j) => { assert.equal(j.acao.tipo, 'despachar', JSON.stringify(j)); return j.acao.itens.map((i) => i.task); };
+  const avisoDoPlano = (j) => (j.aviso ?? []).filter((a) => a.startsWith('plano lido'));
+
+  for (const vence of ['b', 'raiz']) {
+    test(`plano-mais-recente: plano.json diferente nos dois, o de ${vence} commitado depois ⇒ vale ele, com 1 aviso, no proxima, no abrir e na recusa`, () => {
+      const c = cena();
+      const [novo, velho] = ['2026-03-01T00:00:00Z', '2026-02-01T00:00:00Z'];
+      commitarPlano(c.b, SO('T7'), vence === 'b' ? novo : velho);
+      commitarPlano(c.amb.dir, SO('T8'), vence === 'b' ? velho : novo);
+      const [certa, errada] = vence === 'b' ? ['T7', 'T8'] : ['T8', 'T7'];
+      const [lido, outro] = vence === 'b' ? [c.b, c.amb.dir] : [c.amb.dir, c.b];
+      const aviso = `plano lido: o de ${lido}, de commit mais recente; o plano.json de ${outro} difere`;
+      const p = ok(c.cli(['proxima', '--vivos', '0']));
+      assert.deepEqual(despacha(p), [certa]);
+      assert.deepEqual(avisoDoPlano(p), [aviso]);
+      const r = c.cli(['abrir', errada]);
+      recusa(r, 'task_fora_do_plano');
+      assert.deepEqual(avisoDoPlano(r.j), [aviso], 'a recusa por outro motivo também diz que plano leu');
+      const ab = ok(c.cli(['abrir', certa]));
+      assert.deepEqual(avisoDoPlano(ab), [aviso]);
+      assert.equal(ab.base, RAMO_B, 'o plano da raiz não muda onde a task abre');
+    });
+  }
+
+  test('plano-mais-recente: o escopo do gate é o do plano lido: o arquivo que só o outro plano permite reprova, o do lido entra', () => {
+    const plano = (arquivo) => planoDe([{ id: 'T1', deps: [], arquivos: [arquivo] }], B);
+    for (const [doLido, passa] of [['src/b1.txt', true], ['src/outro.txt', false]]) {
+      const c = cena();
+      commitarPlano(c.b, plano(doLido), '2026-03-01T00:00:00Z');
+      commitarPlano(c.amb.dir, plano(passa ? 'src/outro.txt' : 'src/b1.txt'), '2026-02-01T00:00:00Z');
+      c.aprovar('T1');
+      const r = c.cli(['integrar', 'T1']);
+      if (passa) ok(r); else recusa(r, 'gate_reprovado');
+    }
+  });
+
+  test('plano-mais-recente: empate (o de B sem commit) ⇒ o da raiz, com o aviso da leitura', () => {
+    const c = cena({ plano: SO('T7') });
+    escreverJson(join(c.dirB, 'plano.json'), SO('T8'));
+    const p = ok(c.cli(['proxima', '--vivos', '0']));
+    assert.deepEqual(despacha(p), ['T8']);
+    assert.equal(avisoDoPlano(p).length, 1);
+    tem(avisoDoPlano(p)[0], `plano lido: o de ${c.amb.dir}`, c.b);
+  });
+
+  test('plano-mais-recente: toda recusa do plano lido de B diz o checkout; igual nos dois, nenhum aviso', () => {
+    const t = (x) => planoDe([{ ...TASKS[0], ...x }], B);
+    for (const plano of ['{', { entrega: B }, planoDe(TASKS, 'GM-21'), t({ id: 'T 1' }), planoDe([TASKS[0], { ...TASKS[0], id: 't1' }], B), t({ arquivos: [] }), t({ arquivos: ['src/*.txt'] })]) {
+      const m = recusa(cenaCom(plano).cli(['proxima', '--vivos', '0']), 'plano_invalido');
+      assert.match(m, / no checkout .*wt b$/, m);
+    }
+    function cenaCom(plano) { return cena({ plano }); }
+    const c = cena();
+    rmSync(join(c.dirPlano, 'plano.json'));
+    mkdirSync(join(c.dirPlano, 'plano.json'));
+    recusa(c.cli(['proxima', '--vivos', '0']), 'plano_ausente');
+    const iguais = cena();
+    escreverJson(join(iguais.dirB, 'plano.json'), PLANO_B);
+    assert.deepEqual(avisoDoPlano(ok(iguais.cli(['proxima', '--vivos', '0']))), []);
+  });
+
+  test('proxima-com-plano-so-na-raiz: rodado do secundário responde despachar, como hoje, sem aviso', () => {
+    const c = cena({ onde: 'raiz' });
+    const p = ok(c.amb.cli(['proxima', '--vivos', '0'], { cwd: c.b }));
+    assert.deepEqual([despacha(p), 'aviso' in p], [['T1', 'T2'], false], JSON.stringify(p.aviso));
+  });
+
+  test('id-fora-da-forma-nao-vira-caminho: com a pasta do diário em _sem-id o plano é o dela, nunca o do caminho que o id formaria', () => {
+    const amb = ambiente({ plano: null });
+    escreverJson(join(amb.dir, 'plano.json'), planoDe(TASKS, '../..'));
+    const c = { raiz: amb.dir, entrega: '../..', dirEntrega: diario.dirEntrega(amb.dir, '../..') };
+    assert.throws(() => carregarPlano(c), (e) => e.erro === 'plano_ausente' && e.message.startsWith('.harness/entregas/_sem-id/plano.json'));
+  });
+});
+
+describe('sem checkout único', () => {
+  const DIZ = `nenhum checkout tem a branch da entrega ${B}`;
+
+  test('sem-checkout-le-e-nao-abre: nenhum checkout tem B ⇒ proxima lê a raiz sem aviso; abrir e integrar recusam com os códigos de hoje e a saída, que seguida funciona', () => {
+    const c = cena({ onde: 'raiz' });
+    c.aprovar('T1');
+    g(c.amb.dir, 'worktree', 'remove', c.b);
+    const p = ok(c.cli(['proxima', '--vivos', '0']));
+    assert.equal(p.acao.tipo, 'integrar', JSON.stringify(p));
+    assert.equal('aviso' in p, false, JSON.stringify(p.aviso));
+    const antes = estado(c);
+    const saida = `ponha a branch da ${B} num checkout (git worktree add <pasta> <branch da ${B}>) e repita`;
+    tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), DIZ, `o principal está em ${RAMO_A}`, saida);
+    const i = c.cli(['integrar', 'T1']);
+    tem(recusa(i, 'base_divergente'), DIZ, saida);
+    assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
+    assert.deepEqual(estado(c), antes);
+    g(c.amb.dir, 'worktree', 'add', '-q', c.b, RAMO_B);
+    ok(c.cli(['abrir', 'T2']), 'a saída da mensagem');
+    ok(c.cli(['integrar', 'T1']), 'a saída da mensagem');
+  });
+
+  test('sem-checkout-le-e-nao-abre: o responder lê o plano de B no secundário (2a) e na raiz: com plano a entrega é identificada e a nota de assunto não vira pergunta', () => {
+    const responder = (c, cwd) => {
+      const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'responder.mjs')], {
+        encoding: 'utf8', cwd, env: { ...c.amb.env, CLAUDE_CODE_SESSION_ID: undefined },
+        input: JSON.stringify({ session_id: 'S-dono', cwd, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:responder', command_args: 'loop:1 1', command_source: 'plugin' }),
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return r.stdout.trim() === '' ? {} : JSON.parse(r.stdout);
+    };
+    const nota = (c) => assert.ok(diario.append(c.dirB, 'loop', { ts: '2026-01-01T00:00:01.000Z', autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo: 'nota', dados: { tipo: 'assunto', texto: 'assunto de B' } }).ok);
+    for (const onde of ['b', 'raiz']) {
+      const c = cena({ onde });
+      nota(c);
+      const r = responder(c, c.b);
+      assert.equal(r.decision, 'block', JSON.stringify(r));
+      assert.match(r.reason, /inexistente: não há pergunta aberta loop:1/);
+      rmSync(join(c.dirPlano, 'plano.json'));
+      assert.doesNotMatch(String(responder(c, c.b).reason), /inexistente/, 'controle: sem plano a nota é pergunta');
+    }
+  });
+
+  test('entrega-terminada-pelo-plano-do-secundario: o aprovar sem argumento conta B como terminada pelo plano que só está no secundário', () => {
+    const c = cena({ plano: planoDe([TASKS[0]], B) });
+    const sha = 'a'.repeat(40);
+    [['task.iniciada', { task: 'T1', papel: 'implementador' }], ['task.concluida', { task: 'T1', sha }], ['review.veredito', { task: 'T1', veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 }], ['task.integrada', { task: 'T1', sha }]]
+      .forEach(([tipo, dados], i) => assert.ok(diario.append(c.dirB, 'loop', { ts: `2026-01-01T00:00:0${i}.000Z`, autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados }).ok));
+    g(c.amb.dir, 'checkout', '-q', '-b', 'sem-entrega');
+    const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'aprovar-spec.mjs')], {
+      encoding: 'utf8', cwd: c.amb.dir, env: c.amb.env,
+      input: JSON.stringify({ session_id: 'S-dono', cwd: c.amb.dir, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:aprovar', command_args: '', command_source: 'plugin' }),
+    });
+    const { reason } = JSON.parse(r.stdout);
+    assert.doesNotMatch(reason, /GM-20/, reason);
+    assert.match(reason, /1 já terminada/);
+  });
+
+  test('dois-secundarios: B em 2 secundários ⇒ proxima lê a raiz com aviso da lista; abrir e integrar recusam com a lista; com um só, funciona', () => {
+    const c = cena({ onde: 'raiz' });
+    c.aprovar('T1');
+    c.b2 = join(c.base, 'wt b2');
+    g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-20-c', c.b2, RAMO_B);
+    const lista = [`em 2 checkouts`, `${c.b} em ${RAMO_B}`, `${c.b2} em fix/GM-20-c`];
+    const p = ok(c.cli(['proxima', '--vivos', '0']));
+    assert.equal(p.acao.tipo, 'integrar');
+    assert.equal(p.aviso?.length, 1, JSON.stringify(p.aviso));
+    tem(p.aviso[0], ...lista, 'leio da raiz principal');
+    const antes = estado(c);
+    tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), ...lista, 'deixe a branch dela em um só', 'e repita');
+    tem(recusa(c.cli(['integrar', 'T1']), 'base_divergente'), ...lista, 'e repita');
+    assert.deepEqual(estado(c), antes);
+    g(c.amb.dir, 'worktree', 'remove', c.b2);
+    ok(c.cli(['integrar', 'T1']), 'a saída da mensagem');
+  });
+
+  test('dois-secundarios: o plano que falta na raiz recusa plano_ausente com a lista', () => {
+    const c = cena({ n: 2 });
+    tem(recusa(c.cli(['proxima', '--vivos', '0']), 'plano_ausente'), 'em 2 checkouts', c.b, c.b2);
+  });
+
+  for (const n of [0, 2]) {
+    test(`principal-em-head-solto: ${n === 0 ? 'nenhum secundário' : '2 secundários, com a lista'} ⇒ abrir e integrar dão principal_sem_branch, sem efeito`, () => {
+      const c = cena({ onde: 'raiz' });
+      c.aprovar('T1');
+      if (n === 0) g(c.amb.dir, 'worktree', 'remove', c.b);
+      else g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-20-c', join(c.base, 'wt b2'), RAMO_B);
+      g(c.amb.dir, 'checkout', '-q', '--detach');
+      const antes = estado(c);
+      const partes = n === 0 ? ['HEAD solto', DIZ] : ['HEAD solto', 'em 2 checkouts', c.b];
+      tem(recusa(c.cli(['abrir', 'T2']), 'principal_sem_branch'), ...partes);
+      const i = c.cli(['integrar', 'T1']);
+      tem(recusa(i, 'principal_sem_branch'), ...partes);
+      assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
+      assert.deepEqual(estado(c), antes);
+    });
+  }
+
+  test('secundario-em-head-solto: o único checkout de B parado num rebase ⇒ abrir recusa base_fora_da_entrega e diz onde ele está', () => {
+    const c = cena({ onde: 'raiz' });
+    g(c.b, 'checkout', '-q', '--detach');
+    tem(recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega'), `em HEAD solto (rebase parado?): ${c.b}`);
+  });
+
+  for (const n of [0, 2]) {
+    test(`fechar-entrega-sem-checkout: ${n} secundários com B ⇒ fecha, worktree e branch fora, como hoje`, () => {
+      const c = cena({ onde: 'raiz' });
+      ok(c.cli(['abrir', 'T1']));
+      if (n === 0) g(c.amb.dir, 'worktree', 'remove', c.b);
+      else g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-20-c', join(c.base, 'wt b2'), RAMO_B);
+      g(c.amb.dir, 'merge', '-q', '--ff-only', RAMO_B); // B mesclada no principal
+      const a = foto(c.amb.dir);
+      const f = ok(c.cli(['fechar', 'T1']));
+      assert.deepEqual([f.removida, f.branch_removida, existsSync(c.wt('T1')), c.temBranch('T1')], [true, true, false, false], JSON.stringify(f));
+      assert.deepEqual(foto(c.amb.dir), a);
+    });
+  }
+});
+
+describe('a branch da task sai pelo checkout de B', () => {
+  test('fechar-sem-commit-solta-a-branch: a branch de B sem commit próprio sai, e reabrir não dá branch_existe', () => {
+    const c = cena();
+    ok(c.cli(['abrir', 'T1']));
+    const f = ok(c.cli(['fechar', 'T1']));
+    assert.deepEqual([f.branch_removida, c.temBranch('T1')], [true, false], JSON.stringify(f));
+    ok(c.cli(['abrir', 'T1']), 'reabrir');
+  });
+
+  test('abrir-desfaz-no-secundario: o banco que falha depois do worktree add ⇒ a branch criada sai, e abrir de novo passa', () => {
+    const c = cena();
+    escreverJson(join(c.b, 'harness.config.json'), { ...CONFIG_PADRAO, db: { psql: [process.execPath, c.amb.psql], template: 'gm_tpl' } });
+    g(c.b, 'commit', '-qam', 'chore(GM-20): db');
+    writeFileSync(c.amb.estado, JSON.stringify({ dbs: { postgres: {}, gm_tpl: { comment: marcaPronto('S1'), template: true } } }));
+    const antes = estado(c);
+    const r = c.cli(['abrir', 'T1'], { extra: { FAKE_FAIL: '^CREATE DATABASE' } });
+    recusa(r, 'banco_falhou');
+    assert.deepEqual([r.j.desfeito, r.j.restos], [true, []], r.out);
+    assert.deepEqual(estado(c), antes);
+    ok(c.cli(['abrir', 'T1']));
+  });
+});
+
+describe('git sem resposta', () => {
+  const FALHA = { GIT_FALHAR: 'worktree list' };
+  const ORIGIN = { GIT_FALHAR: 'refs/remotes/origin/HEAD' };
+
+  test('git-sem-resposta: a lista que falha ⇒ abrir de task nova dá git_indisponivel com a causa e a saída, nada criado; integrar segue excecao; abrir repetido, branch_existe', () => {
+    const c = cena({ onde: 'raiz' });
+    c.aprovar('T1');
+    const antes = estado(c);
+    tem(recusa(c.cli(['abrir', 'T2'], { extra: FALHA }), 'git_indisponivel'), 'git worktree list falhou', 'nada foi feito', 'repita');
+    recusa(c.cli(['integrar', 'T1'], { extra: FALHA }), 'excecao');
+    recusa(c.cli(['abrir', 'T1'], { extra: FALHA }), 'branch_existe');
+    assert.deepEqual(estado(c), antes);
+    ok(c.cli(['abrir', 'T2']), 'a saída da mensagem');
+  });
+
+  test('git-sem-resposta: só a config de origin ilegível ⇒ abrir e integrar dão git_indisponivel; fechar fecha e, se a raiz não solta a branch, diz por quê', () => {
+    const c = cena({ onde: 'raiz' });
+    c.aprovar('T1');
+    ok(c.cli(['abrir', 'T2']));
+    const antes = estado(c);
+    const abrir = cena({ onde: 'raiz' });
+    tem(recusa(abrir.cli(['abrir', 'T1'], { extra: ORIGIN }), 'git_indisponivel'), 'git não leu refs/remotes/origin/HEAD');
+    const i = c.cli(['integrar', 'T1'], { extra: ORIGIN });
+    tem(recusa(i, 'git_indisponivel'), 'git não leu refs/remotes/origin/HEAD');
+    assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
+    assert.deepEqual(estado(c), antes);
+    const f = ok(c.cli(['fechar', 'T2'], { extra: ORIGIN }));
+    assert.deepEqual([f.removida, f.branch_removida, c.temBranch('T2')], [true, false, true]);
+    assert.match(f.branch_motivo, /git branch -d recusou/);
+  });
+
+  test('git-sem-resposta: proxima responde pela raiz, com 1 aviso, e pergunta a lista ao git 1 vez para o plano e a config', () => {
+    const c = cena({ onde: 'raiz', configB: SEM_SUITES });
+    writeFileSync(c.amb.gitLog, '');
+    const p = ok(c.cli(['proxima', '--vivos', '0'], { extra: FALHA }));
+    assert.deepEqual([p.acao.tipo, p.aviso?.length], ['despachar', 1], JSON.stringify(p));
+    tem(p.aviso[0], 'git worktree list falhou', 'leio da raiz');
+    assert.equal(c.amb.gitChamadas().filter((l) => l.includes('worktree list')).length, 1);
+    const soEmB = cena();
+    tem(recusa(soEmB.cli(['proxima', '--vivos', '0'], { extra: FALHA }), 'plano_ausente'), 'git worktree list falhou');
+  });
+
+  test('git-sem-resposta: a falha só na releitura antes do merge ⇒ git_indisponivel, sem merge nem evento, a branch no commit revisado', async () => {
+    const c = cena();
+    c.aprovar('T1');
+    const antes = estado(c);
+    const r = await integrarNoMeio(c, () => { process.env.GIT_FALHAR = 'worktree list'; });
+    assert.deepEqual([r.ok, r.erro, r.merge, r.evento], [false, 'git_indisponivel', false, false], JSON.stringify(r));
+    tem(r.mensagem, 'git worktree list falhou', 'sem merge nem evento');
+    assert.deepEqual(estado(c), antes);
+    ok(c.cli(['integrar', 'T1']));
+  });
+
+  test('prazo-do-git-so-no-cli: no processo do CLI cada git da pergunta do checkout tem 60 s; quem importa o módulo segue com o padrão', () => {
+    const c = cena();
+    const visto = join(c.base, 'prazos');
+    const anota = `--import=data:text/javascript,${encodeURIComponent(`import cp from 'node:child_process'; import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const real = cp.execFileSync;
+cp.execFileSync = (cmd, args, o) => { if (Array.isArray(args) && args.includes('list')) fs.appendFileSync(process.env.VISTO, String(o?.timeout) + '\\n'); return real(cmd, args, o); };
+syncBuiltinESMExports();`)}`;
+    const extra = { NODE_OPTIONS: anota, VISTO: visto };
+    ok(c.cli(['proxima', '--vivos', '0'], { extra }));
+    assert.deepEqual([...new Set(readFileSync(visto, 'utf8').trim().split('\n'))], ['60000']);
+    rmSync(visto);
+    const codigo = `const { main } = await import(${JSON.stringify(new URL('../scripts/loop.mjs', import.meta.url).href)}); await main(['proxima', '--entrega', '${B}'], ${JSON.stringify(c.amb.dir)});`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', codigo], { encoding: 'utf8', cwd: c.amb.dir, env: { ...c.amb.env, ...extra } });
+    assert.equal(r.status, 0, r.stderr);
+    assert.deepEqual([...new Set(readFileSync(visto, 'utf8').trim().split('\n'))], ['5000']);
+  });
+});
+
+describe('o checkout muda enquanto o integrar roda', () => {
+  test('checkout-sai-durante-o-integrar: B deixa a branch durante o gate ⇒ base_divergente, sem merge nem evento; de volta, integra', async () => {
+    const c = cena();
+    c.aprovar('T1');
+    const [b0, refs] = [topo(c.amb.dir, RAMO_B), topo(c.amb.dir, `wt/${B}-T1`)];
+    const r = await integrarNoMeio(c, () => g(c.b, 'checkout', '-q', '-b', 'outra-coisa'));
+    assert.deepEqual([r.ok, r.erro, r.merge, r.evento], [false, 'base_divergente', false, false], JSON.stringify(r));
+    tem(r.mensagem, DIZ_NENHUM, 'sem merge nem evento');
+    assert.deepEqual([topo(c.amb.dir, RAMO_B), topo(c.b), topo(c.amb.dir, `wt/${B}-T1`)], [b0, b0, refs]);
+    assert.equal(c.tipos().includes('task.integrada'), false);
+    g(c.b, 'checkout', '-q', RAMO_B);
+    ok(c.cli(['integrar', 'T1']));
+  });
+  const DIZ_NENHUM = `nenhum checkout tem a branch da entrega ${B}`;
+
+  test('checkout-sai-durante-o-integrar: B passa a outra branch da mesma entrega ⇒ base_divergente, com as duas branches', async () => {
+    const c = cena();
+    c.aprovar('T1');
+    const r = await integrarNoMeio(c, () => g(c.b, 'checkout', '-q', '-b', 'fix/GM-20-outra'));
+    assert.deepEqual([r.erro, r.merge, r.evento], ['base_divergente', false, false], JSON.stringify(r));
+    tem(r.mensagem, c.b, 'fix/GM-20-outra', RAMO_B);
+    assert.equal(topo(c.amb.dir, 'fix/GM-20-outra'), topo(c.amb.dir, RAMO_B));
+  });
+
+  test('checkout-muda-de-pasta-durante-o-integrar: a branch de B passa a outra worktree ⇒ o merge é feito nela', async () => {
+    const c = cena();
+    c.aprovar('T1');
+    const nova = join(c.base, 'wt nova');
+    const r = await integrarNoMeio(c, () => g(c.amb.dir, 'worktree', 'move', c.b, nova));
+    assert.deepEqual([r.ok, r.merge], [true, true], JSON.stringify(r));
+    assert.equal(topo(nova), r.sha);
+    assert.equal(foto(nova).status, '');
+  });
+
+  test('merge-com-arvore-suja: B tem mudança solta no arquivo que o merge toca ⇒ merge_falhou, sem evento, dizendo o checkout; a branch da task no revisado', () => {
+    const c = cena();
+    c.aprovar('T1');
+    const revisado = topo(c.amb.dir, `wt/${B}-T1`);
+    writeFileSync(join(c.b, 'src', 'b1.txt'), 'solto\n');
+    const antes = estado(c);
+    const r = c.cli(['integrar', 'T1']);
+    tem(recusa(r, 'merge_falhou'), `no checkout ${c.b}`, 'src/b1.txt');
+    assert.deepEqual([r.j.merge, r.j.evento, topo(c.amb.dir, `wt/${B}-T1`)], [false, false, revisado]);
+    assert.deepEqual(estado(c), antes);
+    rmSync(join(c.b, 'src', 'b1.txt'));
+    ok(c.cli(['integrar', 'T1']));
+  });
+});
+
+describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
+  /** As 3 cenas da prova (T15): sem o `.git`, a pasta de outra worktree no lugar, e um repositório alheio na mesma branch de outra entrega. */
+  const QUEBRAS = {
+    'sem o .git': (c) => { renameSync(join(c.b, '.git'), join(c.base, 'git de b')); return () => renameSync(join(c.base, 'git de b'), join(c.b, '.git')); },
+    'trocada com outra worktree': (c) => {
+      const [x, t] = [join(c.base, 'wt x'), join(c.base, 'tmp')];
+      g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-30-x', x);
+      const troca = () => { renameSync(c.b, t); renameSync(x, c.b); renameSync(t, x); };
+      troca();
+      return troca;
+    },
+    'recriada dentro de outro repositório': (c) => {
+      const guardada = join(c.base, 'guardada');
+      renameSync(c.b, guardada);
+      mkdirSync(join(c.b, '.git'), { recursive: true }); // .git que é pasta vazia: o git sobe até o repositório de cima
+      g(c.base, 'init', '-q', '-b', 'enabler/GM-20-alheia');
+      g(c.base, '-c', 'user.name=t', '-c', 'user.email=t@t', '-c', 'commit.gpgsign=false', 'commit', '-q', '--allow-empty', '-m', 'alheio');
+      return () => { rmSync(c.b, { recursive: true }); renameSync(guardada, c.b); };
+    },
+  };
+  const refsDe = (c) => g(c.amb.dir, 'for-each-ref', '--format=%(refname) %(objectname)');
+
+  for (const [nome, quebrar] of Object.entries(QUEBRAS)) {
+    test(`prova-antes-de-escrever: a pasta de B ${nome} ⇒ abrir e integrar recusam com o código de sem checkout, nada criado nem mesclado; consertada, passam`, () => {
+      const c = cena({ onde: 'raiz' });
+      c.aprovar('T1');
+      const consertar = quebrar(c);
+      const antes = [foto(c.amb.dir), refsDe(c), c.tipos().filter((t) => t !== 'operacao.falhou')];
+      tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), c.b, 'repita');
+      const i = c.cli(['integrar', 'T1']);
+      tem(recusa(i, 'base_divergente'), c.b, 'repita');
+      assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
+      assert.deepEqual([foto(c.amb.dir), refsDe(c), c.tipos().filter((t) => t !== 'operacao.falhou')], antes);
+      assert.equal(existsSync(c.wt('T2')), false);
+      consertar();
+      ok(c.cli(['abrir', 'T2']));
+      ok(c.cli(['integrar', 'T1']));
+    });
+
+    test(`prova-antes-de-escrever: a pasta de B ${nome} ⇒ fechar fecha e deixa a branch, com a causa e o comando que a solta, que funciona depois do conserto`, () => {
+      const c = cena({ onde: 'raiz' });
+      ok(c.cli(['abrir', 'T1']));
+      const consertar = quebrar(c);
+      const f = ok(c.cli(['fechar', 'T1']));
+      assert.deepEqual([f.removida, f.branch_removida, c.temBranch('T1')], [true, false, true], JSON.stringify(f));
+      tem(f.branch_motivo, c.b, `git -C '${c.b}' branch -d wt/${B}-T1`);
+      consertar();
+      assert.equal(spawnSync('/bin/sh', ['-c', f.branch_motivo.split('rode ').at(-1)], { encoding: 'utf8' }).status, 0);
+      assert.equal(c.temBranch('T1'), false);
+    });
+
+    test(`prova-antes-de-escrever: a pasta de B ${nome} durante o gate ⇒ integrar não mescla em lugar nenhum`, async () => {
+      const c = cena();
+      c.aprovar('T1');
+      const antes = [refsDe(c), foto(c.amb.dir)];
+      let extras = [];
+      const r = await integrarNoMeio(c, () => { quebrar(c); extras = refsDe(c).split('\n').filter((l) => !antes[0].includes(l)); });
+      assert.deepEqual([r.erro, r.merge, r.evento], ['base_divergente', false, false], JSON.stringify(r));
+      assert.deepEqual([refsDe(c).split('\n').filter((l) => !extras.includes(l)).join('\n'), foto(c.amb.dir)], antes);
+    });
+  }
+
+  test('prova-antes-de-escrever: o git que falha na prova não é checkout ausente ⇒ git_indisponivel', () => {
+    const c = cena();
+    tem(recusa(c.cli(['abrir', 'T1'], { extra: { GIT_FALHAR: 'rev-parse --show-toplevel' } }), 'git_indisponivel'), 'nada foi feito');
+    assert.equal(c.temBranch('T1'), false);
+  });
+});
+
+describe('custo do painel', () => {
+  test('custo-do-painel: com a entrega no principal o git a mais é fixo, não cresce com planos nem worktrees; git que falha ⇒ o plano da raiz, painel de pé', () => {
+    const contar = (amb, extra = {}) => {
+      const antes = { ...process.env };
+      Object.assign(process.env, amb.env, extra);
+      writeFileSync(amb.gitLog, '');
+      esquecerWorktrees();
+      try {
+        const r = estadoDoPainel(amb.dir, { agoraMs: Date.UTC(2026, 5, 1), env: process.env });
+        assert.equal(r.ok, true, JSON.stringify(r));
+        return { r, git: amb.gitChamadas() };
+      } finally {
+        for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
+        Object.assign(process.env, antes);
+        esquecerWorktrees();
+      }
+    };
+    const lista = (x) => x.git.filter((l) => l.includes('worktree list --porcelain')).length;
+    const amb = ambiente();
+    const um = contar(amb);
+    for (const id of ['GM-11', 'GM-12', 'GM-13']) escreverJson(join(amb.dir, '.harness/entregas', id, 'plano.json'), planoDe(TASKS, id));
+    for (const t of ['T1', 'T3']) ok(amb.cli(['abrir', t]));
+    const muitos = contar(amb);
+    assert.equal(muitos.git.length, um.git.length, `${um.git.length} contra ${muitos.git.length}`);
+    assert.equal(lista(muitos), lista(um));
+    const falha = contar(amb, { GIT_FALHAR: 'worktree list' });
+    assert.deepEqual(falha.r.estado.plano ?? null, muitos.r.estado.plano ?? null);
+    assert.equal(JSON.stringify(falha.r.estado.tasks ?? null), JSON.stringify(muitos.r.estado.tasks ?? null));
+    if (process.env.T8_CONTAGEM) console.log(`git do painel: ${um.git.length}\n${um.git.join('\n')}`);
+  });
+});
+
+test('a constante do git real existe (o invólucro o chama)', () => assert.ok(existsSync(GIT_REAL)));
