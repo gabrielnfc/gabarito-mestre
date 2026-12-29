@@ -26,6 +26,8 @@ const SCRIPTS = join(AQUI, '..', '..', 'scripts');
 const FIXTURE_TRANSCRIPT = join(AQUI, '..', 'fixtures', 'transcript-agente.jsonl');
 const NODE = process.execPath;
 const ENTREGA = 'GM-99';
+/** A worktree da task no disco: `<entrega>/<task>` se existe, senão `<task>` (onde o `abrir` cria hoje). */
+const wtNoDisco = (dir, task) => [join(dir, '.harness', 'worktrees', ENTREGA, task), join(dir, '.harness', 'worktrees', task)].find((p) => existsSync(p)) ?? join(dir, '.harness', 'worktrees', task);
 const BRANCH = 'enabler/GM-99-fumaca';
 
 /** 2026-11-09 12:00:00 UTC, uma segunda-feira. */
@@ -127,7 +129,7 @@ const stdinTui = (dir, comando, args = '') => JSON.stringify({ session_id: 'S-do
 function aprovar(a, task, arquivo, { jaIniciada = false } = {}) {
   const loop = (...args) => a.rodar('loop.mjs', args);
   if (!jaIniciada) for (const p of [['abrir', task], ['iniciar', task, 'implementador']]) ok(loop(...p), p.join(' '));
-  const wt = join(a.dir, '.harness', 'worktrees', task);
+  const wt = wtNoDisco(a.dir, task);
   writeFileSync(join(wt, arquivo), `export const ${task.toLowerCase()} = 1;\n`);
   git(wt, 'add', arquivo);
   git(wt, 'commit', '-q', '-m', `feat(GM-99): ${task}`);
@@ -145,7 +147,7 @@ function entradaDoMod(transcript, vivo = true, notificacaoPasso = 26) {
 
 /** Commit na worktree da task e `concluir`; o papel que a skill despacha em seguida é do chamador. */
 function entregar(a, task, arquivo) {
-  const wt = join(a.dir, '.harness', 'worktrees', task);
+  const wt = wtNoDisco(a.dir, task);
   writeFileSync(join(wt, arquivo), `export const ${task.toLowerCase()}_${a.agoraMs()} = 1;\n`);
   git(wt, 'add', arquivo);
   git(wt, 'commit', '-q', '-m', `feat(GM-99): ${task}`);
@@ -154,7 +156,7 @@ function entregar(a, task, arquivo) {
 
 /** REPROVADO exige os achados em `<worktree>/.tmp-gabarito/review-r<rodada>.md` (o CLI recusa sem eles). */
 function reprovar(a, task, rodada) {
-  const wt = join(a.dir, '.harness', 'worktrees', task);
+  const wt = wtNoDisco(a.dir, task);
   mkdirSync(join(wt, '.tmp-gabarito'), { recursive: true });
   writeFileSync(join(wt, '.tmp-gabarito', `review-r${rodada}.md`), `- MAJOR: achado da rodada ${rodada}\n`);
   ok(a.rodar('loop.mjs', ['veredito', task, 'REPROVADO', String(rodada), '0', '1']), `veredito REPROVADO r${rodada} ${task}`);

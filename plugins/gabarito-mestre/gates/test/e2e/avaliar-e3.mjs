@@ -78,7 +78,7 @@ function montar(modo, destino, plugin) {
     git(dest, 'remote', 'set-head', 'origin', 'enabler/GM-99-aceite');
     const L = (...a) => loopCli(dest, plugin, 'loop.mjs', a);
     L('abrir', 'T1'); L('iniciar', 'T1', 'implementador');
-    const wt = join(dest, '.harness', 'worktrees', 'T1');
+    const wt = [join(dest, '.harness', 'worktrees', 'GM-99', 'T1'), join(dest, '.harness', 'worktrees', 'T1')].find((p) => existsSync(p));
     mkdirSync(join(wt, 'src'), { recursive: true });
     writeFileSync(join(wt, 'src', 'a.mjs'), 'export const soma = (a, b) => a + b;\n');
     mkdirSync(join(wt, 'test'), { recursive: true });

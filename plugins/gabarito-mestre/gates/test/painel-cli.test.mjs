@@ -1129,7 +1129,7 @@ describe('costura: os CLIs reais do loop alimentam o painel', { timeout: 60_000 
     };
     loop(['abrir', 'T1']);
     loop(['iniciar', 'T1', 'implementador']);
-    const wt = join(repo, '.harness', 'worktrees', 'T1');
+    const wt = [join(repo, '.harness', 'worktrees', 'GM-12', 'T1'), join(repo, '.harness', 'worktrees', 'T1')].find((p) => existsSync(p));
     writeFileSync(join(wt, 'src', 't1.txt'), 'x\n');
     g(wt, 'add', 'src/t1.txt'); g(wt, 'commit', '-q', '--allow-empty', '-m', 'feat(GM-12): trabalho');
     loop(['concluir', 'T1']);

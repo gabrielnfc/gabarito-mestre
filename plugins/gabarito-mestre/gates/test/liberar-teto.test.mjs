@@ -483,7 +483,7 @@ test('gravacao-falha: diário sem permissão de escrita ⇒ block com a causa, n
 });
 
 // ── T28: liberar não herda os achados do ciclo anterior (review-final-delta D1) ─────────────────────────────────────
-const wtDe = (amb, t = 'T1') => join(amb.dir, '.harness', 'worktrees', t);
+const wtDe = (amb, t = 'T1') => [join(amb.dir, '.harness', 'worktrees', 'GM-10', t), join(amb.dir, '.harness', 'worktrees', t)].find((p) => existsSync(p)) ?? join(amb.dir, '.harness', 'worktrees', t);
 const tmpDe = (amb, t = 'T1') => join(wtDe(amb, t), '.tmp-gabarito');
 const achadosDe = (amb, r, t = 'T1') => join(tmpDe(amb, t), `review-r${r}.md`);
 /** Worktree real (pelo CLI) com os achados do ciclo que bateu no teto. */
@@ -646,7 +646,7 @@ test('D1-fechar: fechar continua removendo .tmp-gabarito com ciclo-1 dentro', ()
   assert.ok(lsTmp(amb).includes('ciclo-1'));
   const f = loop(amb.dir, 'fechar', 'T1');
   assert.equal(f.rc, 0, f.out + f.err);
-  assert.equal(existsSync(wtDe(amb)), false);
+  for (const pasta of [join(amb.dir, '.harness', 'worktrees', 'T1'), join(amb.dir, '.harness', 'worktrees', 'GM-10', 'T1')]) assert.equal(existsSync(pasta), false, `a worktree saiu de ${pasta}`);
 });
 
 // ── Stop em `concluir` ────────────────────────────────────────────────────────────────────────────────────────────
