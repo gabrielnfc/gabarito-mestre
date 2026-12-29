@@ -182,7 +182,7 @@ function saidaAntes(linhas, fim, para, tira = (l) => l) {
  * Com a seção "failing tests" do node (spec): um trecho por `test at <arquivo:linha>` (o `✖ nome` da linha seguinte é o nome). Dois `node --test`
  * no mesmo comando dão duas seções: a árvore da 2ª corrida (`✔`, `▶`, `ℹ` ou texto solto na coluna 0) fecha o trecho aberto, e um `✖ nome` sem
  * linha de corpo depois não vira trecho; só um `test at` abre trecho com local. Sem a seção, TAP: cada `not ok N - nome` com o bloco YAML (`---` ... `...`) logo abaixo, a posição vem de
- * `location:`; a suíte pai (`failureType: 'subtestsFailed'`) não é falha e não vira trecho. Falha sem corpo não vira trecho. Se o corpo é só
+ * `location:`; a suíte pai (`failureType: 'subtestsFailed'`) e o `not ok N - nome # TODO` (que o node não conta em `fail`) não são falha e não viram trecho. Falha sem corpo não vira trecho. Se o corpo é só
  * `'test failed'`, o trecho leva a saída que o arquivo imprimiu antes de cair. Nome repetido em arquivos diferentes dá um trecho para cada.
  */
 function trechosDeFalha(linhas, sec) {
@@ -219,7 +219,7 @@ function trechosDeFalha(linhas, sec) {
   for (let i = 0; i < linhas.length; i++) {
     const m = /^(\s*)not ok \d+ - /.exec(linhas[i]);
     const nome = m ? nomeReal(linhas[i]) : null;
-    if (nome === null || linhas[i + 1] !== `${m[1]}  ---`) continue;
+    if (nome === null || / # TODO\b/.test(linhas[i]) || linhas[i + 1] !== `${m[1]}  ---`) continue;
     const fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);
     if (fim < 0) continue;
     const corpo = linhas.slice(i + 2, fim).map((l) => l.slice(m[1].length + 2));
@@ -237,16 +237,16 @@ function trechosDeFalha(linhas, sec) {
   return trechos;
 }
 
-const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const ULTIMAS_LINHAS = 40; const TETO_LINHA = 300; const TETO_NOME = 200; const LER_CANARIO = 8192;
+const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const ULTIMAS_LINHAS = 40; const TETO_LINHA = 300; const TETO_NOME = 200;
 const MARGEM = '  | ';
 const OMITIDA = '[linha com possível segredo omitida]';
 const margem = (s) => (MARGEM + s).trimEnd();
 const bytesDe = (linhas) => linhas.reduce((t, l) => t + Buffer.byteLength(l) + 1, 0);
 /** A linha da FALHA (nomes e as 6 últimas linhas) também passa pelo canário, quando ele carregou: o que o trecho esconde não pode sair por aqui. */
-const semSegredo = (l) => (recusaCanario === null || recusaCanario(l.slice(0, LER_CANARIO)) === null ? l : OMITIDA);
+const semSegredo = (l) => (recusaCanario === null || recusaCanario(l) === null ? l : OMITIDA);
 const pontos = (s) => { let n = 0; for (const _ of s) n++; return n; };
-/** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço, sem limite aqui); a linha que o canário do diário acusa sai trocada por `OMITIDA` (o canário lê o começo, até 8 KB: o que passa disso nunca sai). */
-const linhaLimpa = (v) => { const t = limpoTxt(v, Infinity).trimEnd(); return recusaCanario(t.slice(0, LER_CANARIO)) === null ? t : OMITIDA; };
+/** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço, sem limite aqui); a linha que o canário do diário acusa sai trocada por `OMITIDA` (o canário lê a linha toda, antes de qualquer corte). */
+const linhaLimpa = (v) => { const t = limpoTxt(v, Infinity).trimEnd(); return recusaCanario(t) === null ? t : OMITIDA; };
 /** Corte por ponto de código (nunca no meio de um caractere): o que passa de `n` sai e a linha diz de quanto (`... [cortada: mais N caractere(s)]`). */
 const cortarLinha = (t, n) => (pontos(t) <= n ? t : `${[...t.slice(0, n * 2)].slice(0, n).join('')}... [cortada: mais ${pontos(t) - n} caractere(s)]`);
 
@@ -280,11 +280,12 @@ function caber(cab, corpo) {
  * GM-37 T10 (REQ-GAT-6): as linhas que o relato leva logo abaixo da linha FALHA de uma suíte: até 8 falhas (as que não estão em `red`; se todas
  * estão, todas), cada uma com cabeçalho (nome e arquivo:linha) e a mensagem, até 30 linhas e 2 KB, e uma linha com quantas ficaram de fora.
  * Sem trecho nenhum (a saída morreu sem resumo, runner sem seção de falhas): as últimas 40 linhas da saída (saída vazia não dá linha nenhuma).
+ * Se o resumo declara mais falhas do que há trechos (nome com quebra de linha no spec), uma linha final diz quantas ficaram sem trecho.
  * Toda linha passa pela limpeza e pelo canário de segredo do diário; sem o canário carregado, nenhuma linha da saída entra e o relato diz por quê.
  */
 export function detalheDaFalha(out, red = new Set()) {
   if (recusaCanario === null) return ['  detalhe da falha omitido: o canário de segredo não carregou (dist/diario.js ausente, ilegível ou sem recusaCanario; rode node gates/scripts/build.mjs)'];
-  const todos = falhas(out).trechos;
+  const { trechos: todos, declaradas } = falhas(out);
   const novos = todos.filter((t) => !red.has(t.nome));
   const mostrar = novos.length ? novos : todos;
   if (!mostrar.length) {
@@ -293,12 +294,15 @@ export function detalheDaFalha(out, red = new Set()) {
   }
   const r = [];
   for (const [i, t] of mostrar.slice(0, TETO_FALHAS).entries()) {
-    const nome = cortarLinha(limpoTxt(t.nome, Infinity).trimEnd(), TETO_NOME);
-    const local = t.local ? ` (${cortarLinha(limpoTxt(t.local, Infinity), TETO_NOME)})` : '';
-    const cab = `  falha ${i + 1} de ${mostrar.length}: ${recusaCanario(`${nome}${local}`.slice(0, LER_CANARIO)) === null ? `${nome}${local}` : OMITIDA}`;
+    const nomeCheio = limpoTxt(t.nome, Infinity).trimEnd();
+    const localCheio = t.local ? limpoTxt(t.local, Infinity) : '';
+    const nome = cortarLinha(nomeCheio, TETO_NOME);
+    const local = t.local ? ` (${cortarLinha(localCheio, TETO_NOME)})` : '';
+    const cab = `  falha ${i + 1} de ${mostrar.length}: ${recusaCanario(`${nomeCheio} ${localCheio}`) === null ? `${nome}${local}` : OMITIDA}`;
     r.push(...caber(cab, t.linhas));
   }
   if (mostrar.length > TETO_FALHAS) r.push(`  mais ${mostrar.length - TETO_FALHAS} falha(s) não mostrada(s) (teto de ${TETO_FALHAS})`);
+  if (declaradas > todos.length) r.push(`  ${declaradas - todos.length} falha(s) declarada(s) pelo resumo sem trecho (a saída delas não seguiu o formato lido)`);
   return r;
 }
 
