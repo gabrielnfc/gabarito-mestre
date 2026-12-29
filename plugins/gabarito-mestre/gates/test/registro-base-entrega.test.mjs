@@ -277,6 +277,7 @@ describe('registro: principal na branch de outra entrega ou em HEAD solto', () =
   test('registro-nao-commita-em-outra-entrega: principal na branch de A, B sem checkout ⇒ arquivo na raiz; seguida a mensagem, commita em B', () => {
     const c = cena();
     const a = foto(c.repo);
+    g(c.repo, 'update-ref', `refs/remotes/origin/${RAMO_B}`, RAMO_B); // local e remota com o mesmo nome: a mensagem a cita 1 vez
     const m = naoCommita(c);
     tem(m, `está em ${RAMO_A}, a branch da GM-1`, `ponha a branch de GM-5 num checkout (git worktree add <pasta> ${RAMO_B}) e repita`,
       `depois de commitar em ${RAMO_B}, apague o ${REL} que ficou em ${c.repo} (só se o commit saiu em outro checkout)`, 'nenhum checkout tem a branch da entrega GM-5');
@@ -374,7 +375,8 @@ describe('registro: principal na branch de outra entrega ou em HEAD solto', () =
       commitarEm(c, RAMO_B);
       montar(c);
       const m = nemGrava(c);
-      tem(m, `o registro.md já está commitado (${RAMO_B})`, 'o texto se refaz do diário', 'e repita');
+      tem(m, `o registro.md já está commitado (${RAMO_B})`, 'o texto se refaz do diário', 'e repita', nome === '2 secundários' ? 'está em 2 checkouts' : 'nenhum checkout tem a branch da entrega GM-5');
+      assert.equal(m.includes('se há um rebase parado, conclua-o'), nome === 'HEAD solto', m);
       if (nome === '2 secundários') {
         tem(m, 'deixe a branch de GM-5 em um checkout só');
         g(c.repo, 'worktree', 'remove', join(c.base, 'wt b2'));

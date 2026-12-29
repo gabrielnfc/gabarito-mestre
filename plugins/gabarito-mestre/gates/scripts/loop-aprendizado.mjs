@@ -313,10 +313,10 @@ function destinoDoRegistro(deps, rel) {
     const tem = (ref) => git(c.raiz, '--literal-pathspecs', 'ls-tree', '--full-tree', '--name-only', ref, '--', rel) !== '';
     commitadoEm = tem('HEAD') ? 'no HEAD do checkout principal' : destinos.find((b) => tem(b.ref))?.nome;
   } catch (e) {
-    throw semGit(String(e.message ?? e).slice(0, 200));
+    throw semGit(String(e.message ?? e));
   }
   const varios = d.motivo === 'varios';
-  const nomes = [...new Set((varios ? d.candidatos.map((b) => b.branch) : daEntrega.map((b) => b.nome)))].join(' ou ');
+  const nomes = [...new Set(daEntrega.map((b) => b.nome))].join(' ou ');
   const onde = branch === null ? 'o checkout principal está em HEAD solto' : `o checkout principal está em ${branch}, a branch da ${dona}`;
   const rebase = branch === null ? 'se há um rebase parado, conclua-o; ' : '';
   let saida = `não achei branch de ${c.entrega}: deixe o checkout principal numa branch que não seja de entrega e repita`;
