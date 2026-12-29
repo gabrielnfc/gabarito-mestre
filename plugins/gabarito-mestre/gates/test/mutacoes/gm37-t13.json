@@ -1368,6 +1368,14 @@
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
+  "nome": "T13jj_o_rev_parse_repetido_volta_as_listas_fixas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+  "de": "comumDe.get(raiz) ?? git(raiz, ['rev-parse', '--git-common-dir'])",
+  "para": "git(raiz, ['rev-parse', '--git-common-dir'])",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"stop-chamadas-de-git\" test/leitores-caminho-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
   "nome": "T13ka_a_lista_dos_checkouts_vem_antes_do_que_fazer",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
   "de": "`${dito}; ${r.aviso}`",
