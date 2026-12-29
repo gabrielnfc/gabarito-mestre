@@ -53,7 +53,7 @@ A linha "Para a 2.9.1" do CHANGELOG [2.9.0] é promessa pública. Dela, a 2.9.1 
 - **Sempre na raiz principal:** diário, worktrees de task e estado.
 - **O sha da spec no `registro` não muda:** já vem do checkout da sessão (`loop.mjs:2862-2863`, preso por `loop-cli-4.test.mjs:858`).
 - **Worktree de task.** No caminho novo `<entrega>/<task>`: achada se registrada no git, com qualquer branch. No antigo `<task>`: achada se registrada, salvo na branch de task de outra entrega (`wt/<outra>-<task>`). HEAD solto, rebase parado e outra branch são achados (T2 `antiga-de-head-solto-e-achada`; T5 `head-solto-diz-a-causa`). Pasta de entrega e worktree antiga se distinguem pelo registro, não pela forma do nome.
-- **A guarda** não usa essas funções (só importa de `src/` e não abre processo do git por chamada): acha o checkout por leitura de arquivo e lê o plano de lá só quando a raiz não tem `plano.json`. Na linha 2c ela lê o da raiz, como hoje: limite declarado.
+- **A guarda** não usa essas funções (só importa de `src/` e não abre processo do git por chamada): acha o checkout por leitura de arquivo e lê o plano de lá só quando a raiz não tem `plano.json`. Na linha 2c ela lê o da raiz, como hoje: limite declarado. Exceção, emenda 11: `entregaPublicada` olha também, por arquivo, o plano dos outros checkouts registrados; task aberta em qualquer um, ou plano inválido fora da raiz ⇒ falso. Inválido na raiz segue como lista vazia (DT1 da GM-21).
 - O `checkoutDaEntrega` de hoje (`loop.mjs:3616-3634`), do `aprovar`, fica como está.
 
 ## Ataque ao contrato: o que hoje funciona segue funcionando?
@@ -71,7 +71,7 @@ Para cada comando, o que ele faz hoje em cada linha da tabela e o que faz com a 
 | `decidir` (plano e `registro.md`) | funciona; = | `plano_ausente`; passa a funcionar | funciona com o registro no principal; passa a conferir o registro no secundário | idem | funciona; = | funciona; = |
 | `sombra`, relógio, Stop, medição do painel, vaga | funciona; = | não acham o plano; passam a achar (T9) | funciona; = | leem a raiz; leem o mais recente | funciona; = | funciona; = |
 | `encerrar` do dono (T9) | funciona; = | não acha o plano; passa a achar | funciona; = | lê a raiz; = (limite, emenda 6) | funciona; = | funciona; = |
-| Guarda (`entregaPublicada`) | funciona; = | sem plano, pode dar a entrega por publicada; passa a ler o do secundário (T9 inteira) | funciona; = | lê a raiz; = (limite) | funciona; = | funciona; = |
+| Guarda (`entregaPublicada`) | funciona; = | sem plano, pode dar a entrega por publicada; passa a ler o do secundário (T13) | funciona; = | lê a raiz (limite); plano aberto ou inválido no secundário impede o `publicada` (emenda 11) | funciona; = | funciona; = |
 | Worktree antiga em HEAD solto ou rebase parado | `head_solto`, `head_divergente`; = | = | = | = | = | = |
 | Worktree antiga de task com id de forma de entrega | funciona; = | = | = | = | = | = |
 
