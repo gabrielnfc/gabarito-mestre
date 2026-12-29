@@ -650,8 +650,8 @@
   {
     "nome": "T9co_a_prova_da_pr_roda_no_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "await provarPr(raiz, pr, opcoes, {",
-    "para": "await provarPr(cwd, pr, opcoes, {",
+    "de": "await provarPr(raiz, pr, { ...opcoes, orcamentoMs }, {",
+    "para": "await provarPr(cwd, pr, { ...opcoes, orcamentoMs }, {",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-base-da-raiz-nao-da-worktree: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },

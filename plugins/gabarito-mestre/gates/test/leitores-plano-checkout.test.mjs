@@ -700,6 +700,15 @@ test('encerrar-orcamento-do-plano: o git travado ao achar o checkout morre no pr
     assert.match(r2.mensagem, /o git não achou o checkout da entrega/);
   } finally { process.env.PATH = pathAntes; }
   provaPrazoCurto(travado2, { usosMax: 1 });
+  // o prazo curto do acerto também não vaza
+  const lento2 = gitFalso();
+  writeFileSync(join(lento2.dir, 'git'), `#!/bin/sh\nfor a in "$@"; do case "$a" in worktree) sleep 1.2;; esac; done\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(lento2.dir, 'git'), 0o755);
+  process.env.PATH = `${lento2.dir}:${pathAntes}`;
+  try {
+    esquecerWorktrees();
+    assert.equal(checkoutParaLer(m2.raiz, 'GM-99').motivo, 'nenhum', 'depois do acerto o prazo do git é o padrão');
+  } finally { process.env.PATH = pathAntes; definirPrazoGit(); esquecerWorktrees(); }
   // pastas vazias na raiz (nenhuma recusa antes do git): a procura do plano de cada uma não repete o git morto
   const m3 = mundo();
   secundario(m3);
@@ -1132,6 +1141,14 @@ test('encerrar-sem-secundario-nao-pergunta-ao-git-dos-checkouts: raiz com 1 só 
     assert.ok(git.chamadas().length > 0);
     assert.deepEqual(dosCheckouts(git), [], 'prova pelo conteúdo sem secundário');
   }
+  { // pasta vazia na raiz (sem plano.json) e nenhum secundário: o acerto recusa sem perguntar ao git dos checkouts
+    const m = mundo();
+    mkdirSync(dirDe(m.raiz, ID), { recursive: true });
+    const pr = squash(m.raiz, ['src/x.ts']);
+    const git = gitComAtraso(0);
+    bloqueou(hook(m.raiz, `${ID} 10`, { gh: ghFalso({ 10: prJson(10, pr) }), pathExtra: [git.dir] }), /diario_invalido/);
+    assert.deepEqual(dosCheckouts(git), [], 'plano ausente sem secundário');
+  }
 });
 
 test('encerrar-com-secundario-pergunta-1-vez: lote de 3 sem plano na raiz, cada um com o plano no secundário dele ⇒ 1 só `git worktree list` (a leitura boa fica guardada) e as 3 encerram (T9by)', () => {
@@ -1552,6 +1569,50 @@ test('encerrar-prova-mede-pelo-relogio-injetado: a prova e a procura leem o mesm
   assert.equal(r.erro, 'pr_nao_conferido', JSON.stringify(r));
   assert.match(r.mensagem, /orçamento de tempo da prova/);
   assert.equal(encerradas(m.raiz, ID).length, 0);
+});
+
+test('encerrar-lote-diario-sem-plano-na-raiz-leva-o-aviso: entrega com diário e sem plano.json na raiz, em 2 checkouts, num lote: o plano.json da PR prova, a procura dá o aviso e o sucesso o leva em `aviso_plano` (e em "Aviso do plano" na resposta), sem `mensagem` (T9af, T9bj2)', async () => {
+  const cena = () => {
+    const m = mundo();
+    secundario(m, ID, 'a'); secundario(m, ID, 'c');
+    plano(m.raiz, OUTRA, TASKS('T1'), { commitar: false });
+    ev(m.raiz, ID, 'task.iniciada', { task: 'T1', papel: 'implementador' });
+    const pr = squash(m.raiz, [`.harness/entregas/${ID}/plano.json`, `src/${OUTRA}-T1.ts`]);
+    rmSync(join(dirDe(m.raiz, ID), 'plano.json'), { force: true }); // a PR trouxe o plano.json; o checkout da raiz não o tem
+    return { m, pr };
+  };
+  { // em processo: os campos
+    const { m, pr } = cena();
+    const r = await encerrarEntrega(m.raiz, `${ID},${OUTRA} 10`, 'S-dono', { ghProva: () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr)), stderr: '' }) });
+    assert.equal(r.ok, true, JSON.stringify(r));
+    assert.match(String(r.aviso_plano), /2 checkouts/);
+    assert.equal(r.mensagem, undefined, 'sucesso não ganha mensagem');
+  }
+  { // pelo hook: a frase ao dono
+    const { m, pr } = cena();
+    const msg = passou(hook(m.raiz, `${ID},${OUTRA} 10`, { gh: ghFalso({ 10: prJson(10, pr) }) }));
+    assert.match(msg, /Aviso do plano: .*2 checkouts/);
+  }
+});
+
+test('encerrar-acerto-o-prazo-nao-recomeca: o acerto de 1 entrega gasta de 1 só prazo do comando: com um relógio que avança 0,5 s a cada leitura e 1,75 s para a procura, a 4ª procura (a da prova) recusa pr_nao_conferido; com 3 s o mesmo acerto encerra (T9cf)', async () => {
+  const cena = async (folgaMs) => {
+    const m = mundo();
+    const b = secundario(m);
+    plano(b, ID, TASKS('T1'));
+    const pr = squash(m.raiz, [`src/${ID}-T1.ts`]);
+    let leituras = 0;
+    esquecerWorktrees();
+    try {
+      return { m, r: await encerrarEntrega(m.raiz, `${ID} 10`, 'S-dono', { agora: () => 1_000_000 + 500 * leituras++, prazoMs: RESERVA_DA_PROVA_MS + folgaMs, ghProva: () => ({ status: 0, stdout: JSON.stringify(prJson(10, pr)), stderr: '' }) }) };
+    } finally { esquecerWorktrees(); definirPrazoGit(); }
+  };
+  const curto = await cena(1750);
+  assert.equal(curto.r.erro, 'pr_nao_conferido', JSON.stringify(curto.r));
+  assert.match(curto.r.mensagem, /prazo do comando/);
+  assert.equal(encerradas(curto.m.raiz, ID).length, 0);
+  const folgado = await cena(3000);
+  assert.equal(folgado.r.ok, true, JSON.stringify(folgado.r));
 });
 
 // ───────────── executar: a cláusula "em 1, 2b, 2c, 3 e 4 o executar não muda" (RV1) ─────────────
