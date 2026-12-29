@@ -858,9 +858,97 @@
   {
     "nome": "T10db_falha_sem_trecho_conta_o_total",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
-    "de": "${declaradas - todos.length} falha(s) declarada(s)",
-    "para": "${declaradas} falha(s) declarada(s)",
+    "de": "${declaradas} falha(s); ${todos.length} com mensagem",
+    "para": "${declaradas} falha(s); ${declaradas} com mensagem",
     "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-com-quebra-diz-quantas-ficaram-sem-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10dc_resumo_do_pai_diz_o_total_do_runner",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${declaradas} falha(s); ${todos.length} com mensagem",
+    "para": "${declaradas - 1} falha(s); ${todos.length} com mensagem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-com-subteste test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10dd_resumo_do_pai_so_com_2_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas > todos.length + 1) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-com-subteste test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10de_resumo_do_describe_nao_ganha_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas >= todos.length) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-describe-sem-a-linha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10df_resumo_pai_e_quebra_contam_so_o_que_tem_mensagem",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${declaradas} falha(s); ${todos.length} com mensagem",
+    "para": "${declaradas} falha(s); ${todos.length + 1} com mensagem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-e-nome-com-quebra-juntos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10dg_resumo_do_pai_sai_pelo_comando",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (false) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-pelo-comando test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y1_todo_so_com_espaco_antes_do_marcador",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/ # TODO\\b/",
+    "para": "/# TODO\\b/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-no-nome-de-teste-que-cai test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y2_secao_do_spec_so_na_coluna_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^✖ failing tests:\\s*$/",
+    "para": "/^\\s*✖ failing tests:/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-marcador-no-nome-e-na-mensagem test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y3_resumo_do_node_so_na_coluna_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "`^(?:ℹ|#) ${chave}",
+    "para": "`^\\\\s*(?:ℹ|#) ${chave}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-do-node-na-coluna-0 test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y4_secao_do_spec_so_a_linha_inteira",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^✖ failing tests:\\s*$/",
+    "para": "/^✖ failing tests:/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-comeca-por-failing-tests-com-pai test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y6_nome_que_comeca_por_tests_e_nome_de_teste",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const CABECALHO_SECAO = /^failing tests:?$/i;",
+    "para": "const CABECALHO_SECAO = /^(failing tests|tests|suites)/i;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-comeca-por-tests test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y5_sem_canario_a_linha_falha_leva_so_rc_e_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const saida = recusaCanario === null ? '' : ",
+    "para": "const saida = recusaCanario === null ? `: ${s.out.split('\\n').slice(-6).join(' / ')}` : ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-canario-nao-leva-linha-da-saida test/gate-falha-mensagem.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
