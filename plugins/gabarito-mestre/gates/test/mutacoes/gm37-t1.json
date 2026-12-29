@@ -566,5 +566,13 @@
     "para": "{ aviso: [av] });",
     "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-excecao-leva-o-aviso test/restauro-marca-atomica.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bt_retirada_do_catch_sem_a_opcao_do_limpar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "const saiu = retirarMarca(arq, l.impressao, eu, opcoes);",
+    "para": "const saiu = retirarMarca(arq, l.impressao, eu);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-passageiro-com-trava-ilegivel-ainda-limpa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
