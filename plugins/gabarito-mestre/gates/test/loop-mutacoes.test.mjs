@@ -13,7 +13,7 @@ import { Falha, carregarPlano, contexto, lerDiarioEstrito } from '../scripts/loo
 import { rodarProcesso } from '../scripts/loop-vaga.mjs';
 import { rodarShell } from '../scripts/gate-task.mjs';
 import * as modulo from '../scripts/loop-mutacoes.mjs';
-import { CONFIG_PADRAO, IMPL_E, APROVA_E, INTEGRA_E, ambiente, novoTmp, planoDe } from './_loop-cli-helpers.mjs';
+import { CONFIG_PADRAO, IMPL_E, APROVA_E, INTEGRA_E, ambiente, novoTmp, paraAntiga, planoDe } from './_loop-cli-helpers.mjs';
 
 const ESPERA = 'sleep 0.15;';
 /** O teste que só passa com `ORIG` em src/t1.txt; o `sleep` dá ao teste o mesmo tempo com e sem a mutação (a morte é por asserção, nunca por tempo ~zero). */
@@ -469,6 +469,7 @@ describe('mutacoes: gravar as mutações da task, só criando ou acrescentando',
   test('mutacoes-de-outra-task-recusa: de dentro da worktree de outra task recusa; do checkout principal (o orquestrador) grava na worktree da task pedida', () => {
     const amb = emImpl();
     assert.equal(amb.cli(['abrir', 'T2']).rc, 0);
+    paraAntiga(amb, 'T2'); // no caminho antigo a entrega sai da branch da worktree: outra task, nunca outra entrega
     const outra = grava(amb, [mut()], { cwd: amb.wt('T2') });
     assert.deepEqual([outra.rc, outra.j.erro], [1, 'outra_task'], outra.out);
     assert.equal(existsSync(join(amb.wt('T1'), 'src', 't1-mut.json')), false, 'nada gravado na T1');

@@ -940,10 +940,7 @@ function ramoDoPrincipal(raiz) {
   }
 }
 
-function principalNaBranchDeTask(c) {
-  const b = worktreesDe(c.raiz).principal?.branch ?? '';
-  return b.startsWith('wt/') && idDaBranch(b, idPadraoDe(c.raiz)) === c.entrega;
-}
+const principalComOId = (c) => idDaBranch(worktreesDe(c.raiz).principal?.branch ?? '', idPadraoDe(c.raiz)) === c.entrega;
 
 /** O comando que põe a branch da entrega num checkout, com os nomes locais dela; sem branch local (ou sem git para dizer), com o nome a preencher. */
 function saidaSemCheckout(c) {
@@ -1161,15 +1158,13 @@ function abrir(c, plano, task) {
   const branch = ramo(c, task);
   const existentes = git(c.raiz, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean);
   const jaExiste = () => new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
-  // o git que não respondeu, e o principal na branch de uma task desta entrega (que não é checkout dela): o que já existe da task responde antes, com o código de antes de haver a pergunta do checkout
-  if (semGit.has(c) || principalNaBranchDeTask(c)) {
-    if (existentes.includes(branch)) {
-      const ja = jaAberta(c, task, branch, v);
-      if (ja === null) throw jaExiste();
-      return comAvisoReq(ja);
-    }
-    recusarColisao(c, task);
+  // o git que não respondeu, e o principal numa branch com o id da entrega (também a de uma task, que não é checkout dela): o que já existe da task responde com o código de antes de haver a pergunta do checkout
+  if (existentes.includes(branch) && (semGit.has(c) || principalComOId(c))) {
+    const ja = jaAberta(c, task, branch, v);
+    if (ja === null) throw jaExiste();
+    return comAvisoReq(ja);
   }
+  if (semGit.has(c)) recusarColisao(c, task); // só olha o disco: recusa com o código dela mesmo sem git
   // GM-15 T34 (emenda 7 r.4): a base é a branch do checkout da entrega; fora dela, nasceriam worktrees sobre a branch errada (medido 19:00).
   const { caminho: checkout, branch: base } = destinoDaEscrita(c, 'base_fora_da_entrega', { entrega: c.entrega });
   if (existentes.includes(branch)) {
