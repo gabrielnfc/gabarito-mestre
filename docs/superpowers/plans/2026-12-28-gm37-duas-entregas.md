@@ -151,7 +151,7 @@ Descrição, aceites e mutações estão no `plano-291-r4.json`.
 | T3 | Guarda: worktree por entrega | | REQ-PAR-1 |
 | T4 | Núcleo aceita os dois caminhos | | REQ-PAR-1 |
 | T5 | CLI acha os dois caminhos | T1, T2 | REQ-PAR-1 |
-| T6 | `abrir` cria no caminho da entrega (#108) | T3, T4, T5, T7 | REQ-PAR-1 |
+| T6 | `abrir` cria no caminho da entrega (#108) | T3, T4, T5, T7, T9 | REQ-PAR-1 |
 | T7 | Banco, doctor e Stop: dois caminhos | T2 | REQ-PAR-1 |
 | T8 | Base pelo checkout da entrega (#78, #112) | T6 | REQ-PAR-1 |
 | T9 | Leitores que partem da raiz principal: `entrega`, `sombra`, `comando-dono`, `painel-medir`, `loop-vaga` | T0b, T2 | REQ-PAR-1 |
@@ -166,6 +166,8 @@ Descrição, aceites e mutações estão no `plano-291-r4.json`.
 
 Depois da emenda 2, o que se diz aí da T9 sobre T3 e T7 vale para a T13; a T9 espera só T0b e T2.
 
+Depois da emenda 4, a T6 espera também a T9: as duas editam `sombra.mjs`, e a pergunta de liberação passa a ler achados e progresso na worktree da entrega.
+
 ## Ondas
 
 | Onda | Tasks |
@@ -177,7 +179,7 @@ Depois da emenda 2, o que se diz aí da T9 sobre T3 e T7 vale para a T13; a T9 e
 | 3 | T8 |
 | 4 | T12 · **publica a 2.9.1** |
 
-- **Caminho crítico:** T1 ⇒ T5 ⇒ T6 ⇒ T8 ⇒ T12, 5 passos. A T9 corre ao lado da T6.
+- **Caminho crítico:** T1 ⇒ T5 ⇒ T6 ⇒ T8 ⇒ T12, 5 passos. A T9 corre ao lado da T5 e integra antes da T6 (emenda 4).
 - A M7 é lida na onda 2, pela T9: roda na onda 0. A M8 precisa da máquina sem agente em teste (P5): roda antes da onda 0.
 - Largura máxima 6 na onda 0, com 2 medições; 4 agentes em teste ao mesmo tempo, nas ondas 0 e 1.
 - A T1 é a primeira a integrar: é o defeito real. T5 e T10 abrem por P3 sobre o commit dela.
