@@ -1064,6 +1064,30 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "N1_todo_depois_da_duracao_vira_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = /(?!)/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-do-spec-nos-dois-nodes test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "N2_so_a_ultima_duracao_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # .*$/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-antes-da-duracao-e-nome test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "N3_todo_sem_marca_de_ms_no_nome_antes_da_duracao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = /# TODO/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-antes-da-duracao-e-nome test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "P9_regra_do_end_diferente_do_deploy",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
     "de": "const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;",
