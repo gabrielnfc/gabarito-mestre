@@ -679,7 +679,7 @@ export async function ondeLerAEntrega(raiz, entrega, branch, inicioMs = Date.now
     const rd = dg.mod.raizDoDiario(raiz, entrega);
     if (rd.ilegivel) return { ...velho, ilegivel: true };
     const dirDiario = join(rd.raiz, '.harness', 'entregas', entrega);
-    const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega);
+    const pa = dg.mod.dirDoPlanoPorArquivo(rd.principal, entrega, true);
     if (pa.registroIlegivel) return { ...velho, ilegivel: true };
     // sem git: um checkout secundário só (ou nenhum) e o plano em 1 lugar só é achado por arquivo; o git só entra para escolher entre 2 planos ou avisar de 2 ou mais checkouts
     if (pa.secundarios < 2 && !pa.nosDois) return { dirDiario, dirPlano: pa.dir, principal: rd.principal, aviso: null, ilegivel: false };
