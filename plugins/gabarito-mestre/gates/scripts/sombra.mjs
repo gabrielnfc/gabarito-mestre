@@ -115,10 +115,10 @@ function carregarPlano(c) {
     throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})${nota}`);
   }
   let bruto;
-  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})`); }
+  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})${nota}`); }
   const v = validarPlano(bruto);
-  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}`);
-  if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"`);
+  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}${nota}`);
+  if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"${nota}`);
   return v.plano;
 }
 
