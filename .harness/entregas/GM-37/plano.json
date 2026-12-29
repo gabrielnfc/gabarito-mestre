@@ -245,6 +245,9 @@
     "plugins/gabarito-mestre/gates/dist/loop.js",
     "plugins/gabarito-mestre/gates/test/loop.test.ts",
     "plugins/gabarito-mestre/gates/test/loop-mutacoes.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm28-t8.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm32-t15.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm33-t23.json",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t6.json"
    ],
    "reqs": [
@@ -261,7 +264,9 @@
     "banco-e-doctor-no-caminho-novo: com a worktree criada pelo abrir real, os bancos vivos e o aviso do doctor (T7) a contam certo.",
     "Suíte gates inteira verde na árvore da task, 1 vez, com o número de arquivos de fixture mudados no relatório.",
     "Mutações, em loop-caminho-entrega.test.mjs e loop.test.ts com --test-name-pattern: T6a o abrir cria no caminho antigo; T6b a colisão olha só a task; T6c o ponteiro fica no caminho antigo; T6d o ponteiro da antiga aberta aponta o novo.",
-    "sombra-libera-no-caminho-novo: worktree do abrir real ⇒ a pergunta de liberação do sombra.mjs lê achados e progresso na worktree da entrega (achadosDoCiclo e progressoDaTask com plano.entrega) e o liberar aceita o hash. Cena em sombra-cli.test.mjs; mutações T6e e T6f, 1 por chamada."
+    "sombra-libera-no-caminho-novo: worktree do abrir real ⇒ a pergunta de liberação do sombra.mjs lê achados e progresso na worktree da entrega (achadosDoCiclo e progressoDaTask com plano.entrega) e o liberar aceita o hash. Cena em sombra-cli.test.mjs; mutações T6e e T6f, 1 por chamada.",
+    "integrar-nao-fecha-a-de-outra: o integrar relê a lista de worktrees (esquecerWorktrees) antes do fechar; a pasta que passou à branch de outra entrega durante o gate fica no lugar, com worktree_ausente. Mutação T6g.",
+    "As 8 mutações antigas cujo `de` a T5 mudou (T8l, T8s, T15e, T15g, T15l, T15ae, T15af, T23i) têm o `de` e o `para` atualizados, com o `teste` original, sem mudar a regra que provam."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-caminho-entrega.test.mjs test/loop.test.ts test/loop-cli.test.mjs test/loop-dono.test.mjs test/fumaca-gm34.test.mjs test/fumaca-loop.test.mjs && node scripts/build.mjs --check",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t6.json"
