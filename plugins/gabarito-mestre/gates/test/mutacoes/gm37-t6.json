@@ -1,0 +1,210 @@
+[
+  {
+    "nome": "T6a_o_abrir_cria_no_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  const caminho = caminhoDaWorktree(c.raiz, c.entrega, task);",
+    "para": "  const caminho = caminhoWt(c, task);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-cria-na-pasta-da-entrega test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b_a_entrega_comparada_sem_olhar_caixa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "nomes.find((n) => n !== c.entrega && igual(n, c.entrega));",
+    "para": "nomes.find((n) => n !== c.entrega && n === c.entrega);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-caixa-da-entrega test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b2_a_task_comparada_fora_da_pasta_da_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const dentro = readdirSync(daEntrega);",
+    "para": "const dentro = readdirSync(pasta);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-caixa-da-task test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b3_a_task_comparada_sem_olhar_caixa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "dentro.find((n) => igual(n, task));",
+    "para": "dentro.find((n) => n === task);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-caixa-da-task test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b4_a_propria_pasta_da_entrega_colide",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "nomes.find((n) => n !== c.entrega && igual(n, c.entrega));",
+    "para": "nomes.find((n) => igual(n, c.entrega));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-nao-recusa-sobra test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6c_o_ponteiro_do_nucleo_e_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+    "de": "ponteiro: `.harness/worktrees/${plano.entrega}/${p.id}`",
+    "para": "ponteiro: `.harness/worktrees/${p.id}`",
+    "teste": "node --experimental-strip-types --test test/loop.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6c2_o_ponteiro_do_dist_e_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/loop.js",
+    "de": "ponteiro: `.harness/worktrees/${plano.entrega}/${p.id}`",
+    "para": "ponteiro: `.harness/worktrees/${p.id}`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-nenhuma test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6d_o_ponteiro_da_antiga_aponta_o_novo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "return r.estado === 'achada' ? { ...acao, ponteiro: relative(c.raiz, r.caminho) } : acao;",
+    "para": "return r.estado === 'achada' && !r.antiga ? { ...acao, ponteiro: relative(c.raiz, r.caminho) } : acao;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-antiga test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6d2_o_junto_da_fila_fica_com_o_ponteiro_do_nucleo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "junto: comOnde(acaoFinal.junto) }",
+    "para": "junto: despachoEnriquecido(acaoFinal.junto) }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-antiga test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6d3_o_ponteiro_sai_absoluto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "ponteiro: relative(c.raiz, r.caminho) }",
+    "para": "ponteiro: r.caminho }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-nova test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6e_a_sombra_le_os_achados_sem_a_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+    "de": "achadosDoCiclo(c.raiz, eventos, task, plano.entrega)",
+    "para": "achadosDoCiclo(c.raiz, eventos, task)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-libera-no-caminho-novo test/sombra-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6f_a_sombra_mede_o_progresso_sem_a_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+    "de": "progressoDaTask(c.raiz, eventos, task, plano.entrega)",
+    "para": "progressoDaTask(c.raiz, eventos, task)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=sombra-libera-no-caminho-novo test/sombra-cli.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6g_o_integrar_fecha_pela_lista_de_antes_do_gate",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  esquecerWorktrees(c.raiz); // o gate demorou: a pasta antiga pode ter passado à branch de outra entrega depois da lista lida no começo\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=integrar-nao-fecha-a-de-outra-no-gate test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6g2_o_ja_na_base_fecha_pela_lista_velha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  esquecerWorktrees(c.raiz); // a mesma releitura do caminho com gate: fecha pelo que o git diz agora\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=integrar-nao-fecha-a-de-outra-ja-na-base test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6h_o_git_da_pasta_da_entrega_nao_e_olhado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (dentro.includes('.git')) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-worktree-com-nome test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6h2_a_recusa_nao_diz_qual_fechar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "rode fechar ${c.entrega} --entrega <a entrega dela> e repita",
+    "para": "resolva e repita",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-worktree-com-nome test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6i_a_pasta_da_entrega_pode_ser_arquivo_ou_link",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (!lstatSync(daEntrega).isDirectory()) throw",
+    "para": "if (false) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-arquivo test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6i2_o_link_e_seguido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (!lstatSync(daEntrega).isDirectory()) throw",
+    "para": "if (!statSync(daEntrega).isDirectory()) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-recusa-colisao-link test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6j_a_pasta_vazia_fica_no_desfazer",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "      soltarPastaDaEntrega(c);\n      const br = gitOk(",
+    "para": "      const br = gitOk(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-nao-deixa-pasta-vazia-no-desfazer test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6j2_a_pasta_vazia_fica_quando_o_add_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    soltarPastaDaEntrega(c);\n    throw new Falha('worktree_falhou'",
+    "para": "    throw new Falha('worktree_falhou'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-nao-deixa-pasta-vazia-no-add test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6k_a_pasta_vazia_fica_no_fechar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  soltarPastaDaEntrega(c); // a última task fechada leva a pasta da entrega\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-nao-deixa-pasta-vazia-no-fechar test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6k2_a_pasta_da_entrega_sai_mesmo_com_outra_task",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "try { rmdirSync(join(c.raiz, '.harness', 'worktrees', c.entrega)); }",
+    "para": "try { rmSync(join(c.raiz, '.harness', 'worktrees', c.entrega), { recursive: true }); }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-nao-deixa-pasta-vazia-no-fechar test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6l_o_git_que_falha_derruba_o_proxima",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (r.estado === 'git_falhou') aviso.push(`não conferi onde",
+    "para": "if (r.estado === 'git_falhou') throw new Error(`não conferi onde",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-git-falha test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6m_o_git_que_falha_sem_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (r.estado === 'git_falhou') aviso.push(`não conferi onde",
+    "para": "if (false) aviso.push(`não conferi onde",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-git-falha test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6m2_o_ponteiro_do_nucleo_avisa_sem_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (r.estado === 'git_falhou') aviso.push(`não conferi onde",
+    "para": "if (r.estado !== 'achada') aviso.push(`não conferi onde",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=continuar-aponta-onde-esta-nenhuma test/loop-caminho-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6n_o_mutacoes_manda_esperar_a_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "(branch ${dOutra}): rode abrir ${task}`}",
+    "para": "(branch ${dOutra}): a outra entrega a fecha antes de esta abrir a sua`}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-mutacoes-nao-grava test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
