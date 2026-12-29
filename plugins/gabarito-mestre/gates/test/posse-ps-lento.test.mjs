@@ -36,12 +36,23 @@ async function processoMorto() {
 }
 
 /**
- * Um `ps` falso na frente do PATH, só durante `fn`. `passos`: o que cada chamada faz, na ordem (`real` = o `ps` de verdade, `falha` = rc 1, `trava` = `sleep 30`);
+ * Um `ps` falso na frente do PATH, só durante `fn`. `passos`: o que cada chamada faz, na ordem (`real` = a tabela fixa abaixo, `falha` = rc 1, `trava` = `sleep 30`);
  * passada a lista, vale o último. Cada chamada vai para o `log`.
+ * GM-37 T16 (REQ-GAT-5): `real` devolve uma tabela FIXA, lida 1 vez antes do caso (prazo de 30 s e até 10 tentativas, por contagem), e não o `ps` de verdade:
+ * o `ps` real sob carga passava do corte de 1,5 s do produto e o caso contava 1 leitura a mais ou a menos. O produto segue com o corte dele.
  */
+function tabelaFixa() {
+  const meu = new RegExp(`^\\s*${process.pid}\\s`, 'm');
+  for (let i = 0; i < 10; i++) {
+    const r = spawnSync('ps', ['-A', '-o', 'pid=,ppid=,lstart=,comm='], { encoding: 'utf8', env: { PATH: process.env.PATH, LC_ALL: 'C', TZ: 'UTC', GM_T16_LEITURA_DA_CENA: '1' }, timeout: 30000, maxBuffer: 16 * 1024 * 1024 });
+    if (r.status === 0 && meu.test(r.stdout)) return r.stdout;
+  }
+  throw new Error('tabelaFixa: o ps da cena não leu a tabela em 10 tentativas');
+}
 function comPs(passos, fn) {
   const dir = realpathSync(mkdtempSync(join(tmpdir(), 'gm35-t4-ps-')));
   writeFileSync(join(dir, 'passos'), `${passos.join('\n')}\n`);
+  writeFileSync(join(dir, 'tabela'), tabelaFixa());
   writeFileSync(join(dir, 'ps'), `#!/bin/sh
 D="${dir}"
 echo "$*" >> "$D/log"
@@ -51,7 +62,7 @@ P=$(sed -n "\${N}p" "$D/passos")
 case "$P" in
   falha) exit 1 ;;
   trava) exec sleep 30 ;;
-  *) exec /bin/ps "$@" ;;
+  *) exec cat "$D/tabela" ;;
 esac
 `);
   chmodSync(join(dir, 'ps'), 0o755);
