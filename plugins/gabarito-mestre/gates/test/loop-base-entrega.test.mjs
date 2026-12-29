@@ -180,8 +180,10 @@ describe('le-tudo-do-checkout-da-entrega: nada de B vem da árvore de A', () => 
     const p = ok(c.cli(['proxima', '--vivos', '0']));
     assert.deepEqual(p.acao, { tipo: 'esperar', motivo: 'plano_nao_executavel' });
     tem(p.aviso.find((x) => x.startsWith('plano_nao_executavel')) ?? '', `no checkout ${c.b}`);
-    tem(recusa(c.cli(['abrir', 'T1']), 'plano_nao_executavel'), `no checkout ${c.b}`);
+    const falta = 'config gates.suites: ausente em harness.config.json: o gate não roda nada sem suíte; declare gates.suites, ex.: [{"nome":"unit","cmd":"npm test"}]';
+    assert.equal(recusa(c.cli(['abrir', 'T1']), 'plano_nao_executavel'), `o plano não é executável no checkout ${c.b}: ${falta}; nada foi criado`);
     assert.equal(c.temBranch('T1'), false);
+    assert.equal(recusa(ambiente({ config: SEM_SUITES }).cli(['abrir', 'T1']), 'plano_nao_executavel'), `o plano não é executável: ${falta}; nada foi criado`);
   });
 
   test('le-tudo-do-checkout-da-entrega: a conferência procura os arquivos do plano no checkout de B (mutações fora do escopo só nele)', () => {
@@ -264,6 +266,31 @@ describe('le-tudo-do-checkout-da-entrega: nada de B vem da árvore de A', () => 
     for (const [cmd, itens] of [[['proxima', '--vivos', '0'], (j) => j.acao.itens], [['fila', 'listar'], (j) => j.itens]]) {
       const item = itens(ok(c.cli(cmd))).find((i) => i.tipo === 'emenda');
       assert.match(item?.comando ?? '', /perguntar --task T1 /, cmd.join(' '));
+    }
+  });
+});
+
+describe('o abrir segue como era onde a pergunta do checkout não muda a resposta', () => {
+  test('req-sem-trecho-pela-spec-de-b: o abrir de B, rodado do principal, procura o REQ na spec do checkout de B, não na de A', () => {
+    const plano = { ...planoDe([{ ...TASKS[0], reqs: ['REQ-B-1'] }, { ...TASKS[1], reqs: ['REQ-A-1'] }], B), spec: 'docs/spec.md' };
+    const c = cena({ plano });
+    escreverJson(join(c.b, 'docs/spec.md'), '# Spec\n\n**REQ-B-1** só em B.\n');
+    escreverJson(join(c.amb.dir, 'docs/spec.md'), '# Spec\n\n**REQ-A-1** só em A.\n');
+    const avisos = (t) => (ok(c.cli(['abrir', t])).aviso ?? []).filter((a) => a.includes('sem parágrafo na spec'));
+    assert.deepEqual(avisos('T1'), []);
+    assert.equal(avisos('T2').length, 1);
+  });
+
+  test('contenda-antes-de-branch-existe: a branch da task existe sem worktree e a task espera outra entrega ⇒ contenda_externa; sem a espera, branch_existe', () => {
+    for (const [segura, erro] of [[true, 'contenda_externa'], [false, 'branch_existe']]) {
+      const c = cena();
+      escreverJson(join(c.amb.entregas, 'plano.json'), planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'], serial_com: [`${B}:T1`] }]));
+      escreverJson(join(c.dirB, 'plano.json'), PLANO_B);
+      ok(c.cli(['abrir', 'T1']));
+      if (segura) ok(c.cli(['iniciar', 'T1', 'implementador']));
+      g(c.amb.dir, 'branch', 'wt/GM-10-T1');
+      const m = recusa(c.amb.cli(['abrir', 'T1']), erro);
+      if (segura) tem(m, `${B}:T1`);
     }
   });
 });
@@ -384,10 +411,12 @@ describe('que plano vale', () => {
     const planos = ['{', { entrega: B }, planoDe(TASKS, 'GM-21'), t({ id: 'T 1' }), planoDe([TASKS[0], { ...TASKS[0], id: 't1' }], B), t({ arquivos: [] }), t({ arquivos: ['src/*.txt'] })];
     const ditos = planos.map((plano) => recusa(cena({ plano }).cli(['proxima', '--vivos', '0']), 'plano_invalido'));
     for (const m of ditos) assert.match(m, / no checkout .*wt b$/, m);
+    for (const m of ditos.slice(0, 3)) assert.ok(m.startsWith(REL_B), `o caminho é o de dentro do checkout de B: ${m}`);
     const c = cena();
     rmSync(join(c.dirPlano, 'plano.json'));
     mkdirSync(join(c.dirPlano, 'plano.json'));
-    recusa(c.cli(['proxima', '--vivos', '0']), 'plano_ausente');
+    const ausente = recusa(c.cli(['proxima', '--vivos', '0']), 'plano_ausente');
+    assert.ok(ausente.startsWith(`${REL_B} não existe`), ausente);
     const iguais = cena();
     escreverJson(join(iguais.dirB, 'plano.json'), PLANO_B);
     assert.deepEqual(avisoDoPlano(ok(iguais.cli(['proxima', '--vivos', '0']))), []);
@@ -552,6 +581,158 @@ describe('a branch da task sai pelo checkout de B', () => {
   });
 });
 
+/** `NODE_OPTIONS` que anota em `$VISTO` o prazo pedido em cada `git worktree list` (`undefined`: sem prazo). */
+const ANOTA_PRAZOS = `--import=data:text/javascript,${encodeURIComponent(`import cp from 'node:child_process'; import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
+const real = cp.execFileSync;
+cp.execFileSync = (cmd, args, o) => { if (Array.isArray(args) && args.includes('list')) fs.appendFileSync(process.env.VISTO, String(o?.timeout) + '\\n'); return real(cmd, args, o); };
+syncBuiltinESMExports();`)}`;
+
+describe('hooks-do-dono-no-prazo: a lista de worktrees lenta', () => {
+  const AVISO = 'git worktree list falhou (ETIMEDOUT): leio da raiz';
+  const id = (i) => `GM-${20 + i}`;
+  /** Principal fora de qualquer entrega e `n` entregas com o plano na raiz. O git de mentira demora 2 s em `worktree list` (sem `SA`) e o resto responde na hora. `loop:1` é dúvida na 1ª entrega e um desvio nas outras. */
+  function lenta(n) {
+    const amb = ambiente({ branch: 'sem-entrega', plano: null });
+    escreverJson(join(amb.dir, 'docs/spec.md'), '# Spec\n');
+    const dir = (i) => join(amb.dir, '.harness', 'entregas', id(i));
+    for (let i = 0; i < n; i += 1) {
+      escreverJson(join(dir(i), 'plano.json'), { ...planoDe(TASKS, id(i)), spec: 'docs/spec.md' });
+      const [tipo, dados] = i === 0 ? ['nota', { tipo: 'duvida', texto: 'Qual?', opcoes: ['um aqui', 'dois aqui'] }] : ['desvio', { task: 'T1', req: 'REQ-B-1', evidencia: 'e', arquivos: ['src/b1.txt'], causa: 'tecnica' }];
+      assert.ok(diario.append(dir(i), 'loop', { ts: '2026-01-01T00:00:01.000Z', autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados }).ok);
+    }
+    const base = novoTmp('t8 h-');
+    const bin = join(base, 'bin');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'git'), `#!/bin/bash\nif [[ "$*" == *"worktree list"* && -z "$SA" ]]; then sleep 2; fi\nexec "${GIT_REAL}" "$@"\n`, { mode: 0o755 });
+    const visto = join(base, 'prazos');
+    const env = { ...amb.env, PATH: `${bin}:${amb.env.PATH}`, NODE_OPTIONS: ANOTA_PRAZOS, VISTO: visto, CLAUDE_CODE_SESSION_ID: undefined };
+    const hook = (script, comando, args, extra = {}) => {
+      writeFileSync(visto, '');
+      const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', script)], {
+        encoding: 'utf8', cwd: amb.dir, env: { ...env, ...extra },
+        input: JSON.stringify({ session_id: 'S-dono', cwd: amb.dir, hook_event_name: 'UserPromptExpansion', command_name: `gabarito-mestre:${comando}`, command_args: args, command_source: 'plugin' }),
+      });
+      assert.equal(r.status, 0, r.stderr);
+      return { j: JSON.parse(r.stdout), prazos: readFileSync(visto, 'utf8').trim().split('\n') };
+    };
+    return { amb, dir, env, visto, hook, tipos: (i) => diario.ler(dir(i)).map((e) => e.tipo).sort() };
+  }
+
+  for (const n of [1, 3, 6]) {
+    test(`hooks-do-dono-no-prazo: responder com ${n} entrega(s) ⇒ 1 pergunta de 1 s, a resposta gravada pelo plano da raiz, com o aviso`, () => {
+      const h = lenta(n);
+      const { j, prazos } = h.hook('responder.mjs', 'responder', 'loop:1 1');
+      assert.deepEqual(prazos, ['1000'], JSON.stringify(j));
+      assert.deepEqual(j, { systemMessage: `Resposta registrada na GM-20: um aqui (pergunta: "Qual?"). Aviso: ${AVISO}.` });
+      assert.deepEqual(h.tipos(0), ['dono.resposta', 'nota']);
+      const outra = h.hook('responder.mjs', 'responder', 'loop:1 1');
+      assert.deepEqual([outra.prazos, outra.j.decision], [['1000'], 'block']);
+      tem(outra.j.reason, 'já foi respondida', ` Aviso: ${AVISO}.`);
+    });
+
+    test(`hooks-do-dono-no-prazo: aprovar sem argumento com ${n} entrega(s) ⇒ 1 pergunta de 1 s, a lista inteira, com o aviso`, () => {
+      const { j, prazos } = lenta(n).hook('aprovar-spec.mjs', 'aprovar', '');
+      assert.deepEqual(prazos, ['1000'], JSON.stringify(j));
+      tem(j.reason, 'entrega_nao_inferida', ...Array.from({ length: n }, (_, i) => `${id(i)} (/gabarito-mestre:aprovar ${id(i)})`));
+      assert.ok(j.reason.endsWith(`. Aviso: ${AVISO}.`), j.reason);
+    });
+
+    test(`hooks-do-dono-no-prazo: aprovar <id> com ${n} entrega(s) ⇒ a pergunta do checkout da spec, como antes, e 1 de 1 s; aprova pelo plano da raiz, com o aviso`, () => {
+      const h = lenta(n);
+      const { j, prazos } = h.hook('aprovar-spec.mjs', 'aprovar', 'GM-20');
+      assert.deepEqual(prazos, ['undefined', '1000'], JSON.stringify(j));
+      assert.ok(j.systemMessage?.startsWith('Spec docs/spec.md aprovada pelo dono [entrega GM-20') && j.systemMessage.endsWith(`]. Aviso: ${AVISO}.`), JSON.stringify(j));
+      assert.deepEqual(h.tipos(0), ['nota', 'spec.aprovada']);
+    });
+  }
+
+  test('hooks-do-dono-no-prazo: sem worktree além das de task, a leitura do plano só soma a lista; com um secundário de verdade, também o config de origin', () => {
+    const conta = (preparar) => {
+      const c = cena({ onde: 'raiz', n: 0 });
+      ok(c.amb.cli(['abrir', 'T1']));
+      preparar(c);
+      const antes = { ...process.env };
+      Object.assign(process.env, c.amb.env);
+      writeFileSync(c.amb.gitLog, '');
+      esquecerWorktrees();
+      try { assert.equal(carregarPlano({ raiz: c.amb.dir, entrega: B, dirEntrega: c.dirB }).entrega, B); } finally {
+        for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
+        Object.assign(process.env, antes);
+        esquecerWorktrees();
+      }
+      return c.amb.gitChamadas().map((l) => (l.includes('worktree list') ? 'lista' : 'origin'));
+    };
+    assert.deepEqual(conta(() => {}), ['lista']);
+    assert.deepEqual(conta((c) => g(c.amb.dir, 'worktree', 'add', '-q', '--detach', c.b)), ['lista']);
+    assert.deepEqual(conta((c) => g(c.amb.dir, 'worktree', 'add', '-q', '-b', 'solta', c.b)), ['lista', 'origin']);
+  });
+
+  test('hooks-do-dono-no-prazo: com o git são, nenhum aviso; a recusa que já traz a causa não a repete', () => {
+    const h = lenta(1);
+    const sa = h.hook('aprovar-spec.mjs', 'aprovar', '', { SA: '1' });
+    assert.deepEqual([sa.prazos, sa.j.reason.includes('Aviso')], [['1000'], false], sa.j.reason);
+    assert.deepEqual(h.hook('responder.mjs', 'responder', 'loop:1 1', { SA: '1' }).j, { systemMessage: 'Resposta registrada na GM-20: um aqui (pergunta: "Qual?").' });
+    writeFileSync(join(h.dir(0), 'plano.json'), '{');
+    const { j } = h.hook('aprovar-spec.mjs', 'aprovar', 'GM-20');
+    assert.equal(j.reason.split('git worktree list falhou').length, 2, j.reason);
+    tem(j.reason, 'plano_invalido');
+  });
+
+  test('hooks-do-dono-no-prazo: importados em processo, o responder e o aprovar não mudam o prazo de ninguém, e a falha de uma chamada não passa à seguinte', () => {
+    for (const [script, comando, args, bom] of [['responder.mjs', 'responder', 'loop:1 9', 'opcao_fora'], ['aprovar-spec.mjs', 'aprovar', '', 'entrega_nao_inferida']]) {
+      const h = lenta(3);
+      writeFileSync(h.visto, '');
+      const codigo = `const { decidir } = await import(${JSON.stringify(new URL(`../scripts/${script}`, import.meta.url).href)});
+const { esquecerWorktrees } = await import(${JSON.stringify(new URL('../lib/base-entrega.mjs', import.meta.url).href)});
+const pede = async () => { esquecerWorktrees(); process.stdout.write(JSON.stringify(await decidir(process.env.PEDIDO)) + String.fromCharCode(10)); };
+await pede(); delete process.env.GIT_FALHAR; await pede();`;
+      const pedido = JSON.stringify({ session_id: 'S-dono', cwd: h.amb.dir, command_name: `gabarito-mestre:${comando}`, command_args: args });
+      const r = spawnSync(process.execPath, ['--input-type=module', '-e', codigo], { encoding: 'utf8', cwd: h.amb.dir, env: { ...h.env, PATH: h.amb.env.PATH, GIT_FALHAR: 'worktree list', PEDIDO: pedido } });
+      assert.equal(r.status, 0, r.stderr);
+      const [um, dois] = r.stdout.trim().split('\n').map((l) => JSON.parse(l).reason);
+      tem(um, bom, 'Aviso: git worktree list falhou');
+      tem(dois, bom);
+      assert.equal(dois.includes('Aviso'), false, dois);
+      assert.deepEqual(readFileSync(h.visto, 'utf8').trim().split('\n'), ['5000', '5000']);
+    }
+  });
+
+  test('hooks-do-dono-no-prazo: a falha lembrada é de uma raiz só, e a resposta boa a apaga', () => {
+    const [um, dois] = [cena(), cena()];
+    const c = (x) => ({ raiz: x.amb.dir, entrega: B, dirEntrega: x.dirB });
+    const antes = { ...process.env };
+    const mudo = (e) => e.erro === 'plano_ausente' && e.message.includes('git worktree list falhou');
+    Object.assign(process.env, um.amb.env, { GIT_FALHAR: 'worktree list' });
+    try {
+      esquecerWorktrees();
+      assert.throws(() => carregarPlano(c(um)), mudo);
+      delete process.env.GIT_FALHAR;
+      writeFileSync(um.amb.gitLog, '');
+      assert.throws(() => carregarPlano(c(um), { lembrar: true }), mudo);
+      assert.equal(um.amb.gitChamadas().some((l) => l.includes('worktree list')), false, 'a falha lembrada não pergunta');
+      assert.equal(carregarPlano(c(dois), { lembrar: true }).entrega, B, 'outra raiz pergunta');
+      assert.equal(carregarPlano(c(um)).entrega, B, 'quem não pede a lembrança pergunta');
+      assert.equal(carregarPlano(c(um), { lembrar: true }).entrega, B);
+    } finally {
+      for (const k of Object.keys(process.env)) if (!(k in antes)) delete process.env[k];
+      Object.assign(process.env, antes);
+      esquecerWorktrees();
+    }
+  });
+
+  test('hooks-do-dono-no-prazo: a falha que outra leitura do processo guardou durante o gate se apaga antes do merge ⇒ pergunta de novo e integra', async () => {
+    const c = cena();
+    c.aprovar('T1');
+    const r = await integrarNoMeio(c, () => {
+      process.env.GIT_FALHAR = 'worktree list';
+      esquecerWorktrees();
+      assert.throws(() => carregarPlano({ raiz: c.amb.dir, entrega: B, dirEntrega: c.dirB }), (e) => e.erro === 'plano_ausente');
+      delete process.env.GIT_FALHAR;
+    });
+    assert.equal(r.ok, true, JSON.stringify(r));
+  });
+});
+
 describe('git sem resposta', () => {
   const FALHA = { GIT_FALHAR: 'worktree list' };
   const ORIGIN = { GIT_FALHAR: 'refs/remotes/origin/HEAD' };
@@ -610,11 +791,7 @@ describe('git sem resposta', () => {
   test('prazo-do-git-so-no-cli: no processo do CLI cada git da pergunta do checkout tem 60 s; quem importa o módulo segue com o padrão', () => {
     const c = cena();
     const visto = join(c.base, 'prazos');
-    const anota = `--import=data:text/javascript,${encodeURIComponent(`import cp from 'node:child_process'; import fs from 'node:fs'; import { syncBuiltinESMExports } from 'node:module';
-const real = cp.execFileSync;
-cp.execFileSync = (cmd, args, o) => { if (Array.isArray(args) && args.includes('list')) fs.appendFileSync(process.env.VISTO, String(o?.timeout) + '\\n'); return real(cmd, args, o); };
-syncBuiltinESMExports();`)}`;
-    const extra = { NODE_OPTIONS: anota, VISTO: visto };
+    const extra = { NODE_OPTIONS: ANOTA_PRAZOS, VISTO: visto };
     ok(c.cli(['proxima', '--vivos', '0'], { extra }));
     assert.deepEqual([...new Set(readFileSync(visto, 'utf8').trim().split('\n'))], ['60000']);
     rmSync(visto);
@@ -800,6 +977,34 @@ describe('cláusulas de cada regra', () => {
     const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', 'db-template.mjs'), 'soltar', 'T1', '--entrega', B], { cwd: c.b, encoding: 'utf8', env: c.amb.env });
     assert.equal(r.status, 0, r.stdout + r.stderr);
     assert.equal(c.amb.bancos().includes(banco), false);
+  });
+
+  test('fechar-diz-o-banco-que-ficou: a config lida tem outro db e o banco não está lá ⇒ fecha com o aviso; com o mesmo db, ausente não avisa; com outro db e o banco lá, também não', () => {
+    const db = (c, template = 'gm_tpl') => ({ ...CONFIG_PADRAO, db: { psql: [process.execPath, c.amb.psql], template } });
+    const aberta = () => {
+      const c = cena({ onde: 'raiz' });
+      escreverJson(join(c.b, 'harness.config.json'), db(c));
+      g(c.b, 'commit', '-qam', 'chore(GM-20): db');
+      writeFileSync(c.amb.estado, JSON.stringify({ dbs: { postgres: {}, gm_tpl: { comment: marcaPronto('S1'), template: true } } }));
+      c.banco = ok(c.cli(['abrir', 'T1'])).banco;
+      return c;
+    };
+    const semBanco = (c) => writeFileSync(c.amb.estado, JSON.stringify({ dbs: { postgres: {} } }));
+    const soComOutroDb = (c) => { escreverJson(join(c.amb.dir, 'harness.config.json'), db(c, 'outro_tpl')); g(c.amb.dir, 'worktree', 'remove', c.b); };
+    const outro = aberta();
+    soComOutroDb(outro);
+    semBanco(outro); // o servidor da config de A não tem o banco de B
+    const f = ok(outro.cli(['fechar', 'T1']));
+    assert.deepEqual([f.banco, f.aviso?.length], ['ausente', 1], JSON.stringify(f));
+    tem(f.aviso[0], `o banco ${outro.banco} pode ter ficado`, 'tem db, e a lida agora na raiz principal tem outro;', `db-template.mjs soltar T1 --entrega ${B}`);
+    const mesmo = aberta();
+    semBanco(mesmo);
+    const m = ok(mesmo.cli(['fechar', 'T1']));
+    assert.deepEqual([m.banco, 'aviso' in m], ['ausente', false], JSON.stringify(m));
+    const la = aberta();
+    soComOutroDb(la);
+    const l = ok(la.cli(['fechar', 'T1']));
+    assert.deepEqual([l.banco === 'ausente', 'aviso' in l, la.amb.bancos().includes(la.banco)], [false, false, false], JSON.stringify(l));
   });
 
   test('mutacoes-no-escopo-de-b: o arquivo no escopo da task de B grava na worktree dela, sem o campo checkout', () => {

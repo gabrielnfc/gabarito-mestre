@@ -83,7 +83,7 @@ import { fileURLToPath } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
-import { acharWorktree, caminhoDaWorktree, checkoutParaEscrever, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, provarCheckout, worktreesDe } from '../lib/base-entrega.mjs';
+import { acharWorktree, caminhoDaWorktree, checkoutParaEscrever, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees as esquecerLista, provarCheckout, worktreesDe } from '../lib/base-entrega.mjs';
 import { PADROES } from '../lib/git.mjs';
 import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
@@ -626,28 +626,50 @@ export function contexto(cwd, flags) {
 
 const normalizadoDb = (id) => id.normalize('NFKD').toLowerCase().replace(/[^a-z0-9]/g, '');
 
-/** `c` ⇒ o aviso com a causa, onde o git não respondeu à pergunta do checkout: vale a raiz até o fim do comando, sem perguntar de novo (cada pergunta pode custar o prazo inteiro). */
-const semGit = new WeakMap();
+/**
+ * Raiz principal ⇒ o aviso com a causa, onde o git não respondeu à pergunta do checkout: o resto do comando lê da raiz, sem perguntar de novo (cada pergunta pode custar o prazo inteiro).
+ * Cada `carregarPlano` pergunta e troca o que está aqui (falha nova grava, resposta boa apaga): o processo que chama muitas vezes nunca fica preso numa falha velha. Só quem lê VÁRIOS planos na mesma decisão
+ * (os hooks do dono, com 10 s para tudo) pede para `lembrar` a falha da 1ª leitura.
+ */
+const semGit = new Map();
+/** Esquece a lista de worktrees da raiz e a falha guardada: a próxima pergunta vai ao git. */
+function esquecerWorktrees(raiz) {
+  semGit.delete(raiz);
+  esquecerLista(raiz);
+}
+/** O aviso da falha do git na última leitura de plano da raiz; `undefined`: o git respondeu. Exportada para o `responder`, que o mostra ao dono. */
+export const falhaDoGit = (raiz) => semGit.get(raiz);
 
 /**
  * GM-37 T8 (REQ-PAR-1, #78, #112): o checkout de onde se lê o que é da entrega (config, commit base, spec, mutações fora do escopo, branch): o principal se ele a carrega, senão o único secundário que a carrega,
  * senão a raiz principal. Todo ponto que troca `c.raiz` por ele passa por aqui; o que não é da entrega (diário, worktrees, contexto, capacidade, `origin`) segue em `c.raiz`. Nunca recusa.
  */
-const checkoutDe = (c) => (semGit.has(c) ? c.raiz : checkoutParaLer(c.raiz, c.entrega).caminho);
+const checkoutDe = (c) => (semGit.has(c.raiz) ? c.raiz : checkoutParaLer(c.raiz, c.entrega).caminho);
 /** ` no checkout <caminho>`, para a mensagem do que foi lido fora da raiz principal; '' na raiz. */
 const noCheckout = (c, checkout) => (checkout === c.raiz ? '' : ` no checkout ${checkout}`);
 
 /** O aviso de onde o último plano deste processo foi lido (`null`: nada a dizer). O `main` o zera no começo do comando e o põe em `aviso` no fim: nenhum comando o perde. */
 let avisoDoPlano = null;
 
+/** O retorno de `dirDoPlano`, sem a leitura do config de origin (2 git, em hook com prazo) onde ela não muda a resposta: sem worktree além do principal e das de task (`wt/…`), o plano só pode ser o da raiz. */
+function ondeEstaOPlano(c) {
+  const daRaiz = { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
+  if (semGit.has(c.raiz)) return { ...daRaiz, aviso: semGit.get(c.raiz) };
+  if (basename(c.dirEntrega) !== c.entrega) return daRaiz; // a pasta do diário não tem o nome da entrega (id fora da forma cai em `_sem-id`): o id não vira caminho
+  const lista = worktreesDe(c.raiz);
+  if (!lista.ok) return { ...daRaiz, aviso: `${lista.motivo}: leio da raiz`, motivo: 'sem_git' };
+  return lista.blocos.slice(1).some((b) => b.branch !== null && !b.branch.startsWith('wt/')) ? dirDoPlano(c.raiz, c.entrega) : daRaiz;
+}
+
 /**
  * Exportada para o painel (E4, T9). Lança `Falha` (`.erro`, `.message`).
  * GM-37 T8 (REQ-PAR-1): o plano é o do checkout da entrega (`dirDoPlano`), nunca recusado por checkout; o diário segue em `c.dirEntrega`, na raiz principal. Toda recusa diz de que checkout leu, se não é a raiz, e o aviso.
+ * `lembrar`: a falha do git já guardada para esta raiz vale sem perguntar de novo (a 2ª leitura em diante da mesma decisão).
  */
-export function carregarPlano(c) {
-  // a pasta do diário não tem o nome da entrega (id fora da forma cai em `_sem-id`): o id não vira caminho
-  const onde = basename(c.dirEntrega) === c.entrega ? dirDoPlano(c.raiz, c.entrega) : { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
-  if (onde.motivo === 'sem_git') semGit.set(c, onde.aviso);
+export function carregarPlano(c, { lembrar = false } = {}) {
+  if (!lembrar) semGit.delete(c.raiz);
+  const onde = ondeEstaOPlano(c);
+  if (onde.motivo === 'sem_git') semGit.set(c.raiz, onde.aviso);
   avisoDoPlano = onde.motivo === 'mais_recente'
     ? `plano lido: o de ${onde.checkout}, de commit mais recente; o plano.json de ${onde.checkout === c.raiz ? checkoutDe(c) : c.raiz} difere` : onde.aviso;
   const arq = join(onde.dir, 'plano.json');
@@ -960,7 +982,7 @@ function saidaSemCheckout(c) {
 function destinoDaEscrita(c, codigo, nada, efeito = 'nada foi feito') {
   const recusa = (erro, texto) => new Falha(erro, `${texto} e repita; ${efeito}`, nada);
   const semResposta = (causa) => recusa('git_indisponivel', `não consegui ver em que checkout está a entrega ${c.entrega} (${causaDoGit(causa.split(': leio da raiz')[0])}): confira o git`);
-  if (semGit.has(c)) throw semResposta(semGit.get(c));
+  if (semGit.has(c.raiz)) throw semResposta(semGit.get(c.raiz));
   const d = checkoutParaEscrever(c.raiz, c.entrega);
   if (!d.ok) {
     if (d.motivo === 'sem_git') throw semResposta(d.detalhe);
@@ -1125,14 +1147,14 @@ async function conferirRapidos(c, wt, task, sha, conferirAntes) {
 }
 
 /**
- * GM-26 T5 (REQ-SOM-1): REQ da task sem parágrafo na spec do plano (`trechoDoReq`, a regra da Sombra): o implementador e a Sombra não acham o texto dele. Só avisa, e só com a spec legível;
+ * GM-26 T5 (REQ-SOM-1): REQ da task sem parágrafo na spec do plano, a do checkout da entrega (`trechoDoReq`, a regra da Sombra): o implementador e a Sombra não acham o texto dele. Só avisa, e só com a spec legível;
  * sem `spec` no plano ou spec ilegível, outros erros já falam. Nunca lança.
  */
 function avisosDeReqSemTrecho(c, plano, task) {
   const reqs = tarefa(plano, task).reqs;
   if (!Array.isArray(reqs) || reqs.length === 0) return [];
   try {
-    const r = lerSpec(checkoutDaSessao(c.cwd), plano);
+    const r = lerSpec(checkoutDe(c), plano);
     if (!r.ok) return [];
     const texto = r.bytes.toString('utf8');
     const sem = reqs.filter((req) => trechoDoReq(texto, req) === null);
@@ -1148,6 +1170,12 @@ function avisoDeOriginHead(raiz) {
   return [avisoSemOriginHead(comandoRefsPreparar())];
 }
 
+/** GM-23 T9 (REQ-PLN-2): a contenda com outra entrega recusa ANTES de criar qualquer coisa e antes de `branch_existe`; diário ausente despacha (S19), ilegível não. */
+function recusarContenda(c, plano, task) {
+  const contenda = contendaDeTask(tarefa(plano, task), leiturasOutras(c.raiz, plano));
+  if (contenda.espera.length > 0) throw new Falha('contenda_externa', contenda.espera.join('; '), { avisos: contenda.avisos });
+}
+
 function abrir(c, plano, task) {
   tarefa(plano, task);
   const avisoReq = [...avisosDeReqSemTrecho(c, plano, task), ...avisoDeOriginHead(c.raiz)];
@@ -1159,27 +1187,26 @@ function abrir(c, plano, task) {
   const existentes = git(c.raiz, 'for-each-ref', '--format=%(refname:short)', 'refs/heads').split('\n').filter(Boolean);
   const jaExiste = () => new Falha('branch_existe', `a branch ${branch} já existe (ou colide por caixa); abrir não toca no que existe`);
   // o git que não respondeu, e o principal numa branch com o id da entrega (também a de uma task, que não é checkout dela): o que já existe da task responde com o código de antes de haver a pergunta do checkout
-  if (existentes.includes(branch) && (semGit.has(c) || principalComOId(c))) {
+  if (existentes.includes(branch) && (semGit.has(c.raiz) || principalComOId(c))) {
     const ja = jaAberta(c, task, branch, v);
-    if (ja === null) throw jaExiste();
-    return comAvisoReq(ja);
+    if (ja !== null) return comAvisoReq(ja);
+    recusarContenda(c, plano, task);
+    throw jaExiste();
   }
-  if (semGit.has(c)) recusarColisao(c, task); // só olha o disco: recusa com o código dela mesmo sem git
+  if (semGit.has(c.raiz)) recusarColisao(c, task); // só olha o disco: recusa com o código dela mesmo sem git
   // GM-15 T34 (emenda 7 r.4): a base é a branch do checkout da entrega; fora dela, nasceriam worktrees sobre a branch errada (medido 19:00).
   const { caminho: checkout, branch: base } = destinoDaEscrita(c, 'base_fora_da_entrega', { entrega: c.entrega });
   if (existentes.includes(branch)) {
     const ja = jaAberta(c, task, branch, v);
     if (ja !== null) return comAvisoReq(ja);
   }
-  // GM-23 T9 (REQ-PLN-2): a contenda com outra entrega recusa ANTES de criar qualquer coisa; diário ausente despacha (S19), ilegível não.
-  const contenda = contendaDeTask(tarefa(plano, task), leiturasOutras(c.raiz, plano));
-  if (contenda.espera.length > 0) throw new Falha('contenda_externa', contenda.espera.join('; '), { avisos: contenda.avisos });
+  recusarContenda(c, plano, task);
   if (existentes.some((b) => b.toLowerCase() === branch.toLowerCase())) throw jaExiste();
   recusarColisao(c, task);
   // GM-21 T3 (REQ-MIG-1): o plano é executável antes de criar qualquer coisa (worktree, branch, banco).
   const conf = conferirExecutavel({ raiz: checkout, plano, eventos: lerDiarioEstrito(c.dirEntrega), cfg: configDoCommit(checkout), cfgLocal: cfg ?? {}, tasks: [task] });
   if (!conf.ok) {
-    throw new Falha('plano_nao_executavel', `o plano não é executável${noCheckout(c, checkout)}:${conf.problemas.map(linhaDoProblema).join('; ')}; nada foi criado`, { problemas: conf.problemas });
+    throw new Falha('plano_nao_executavel', `o plano não é executável${noCheckout(c, checkout)}: ${conf.problemas.map(linhaDoProblema).join('; ')}; nada foi criado`, { problemas: conf.problemas });
   }
   const caminho = caminhoDaWorktree(c.raiz, c.entrega, task);
   mkdirSync(dirname(caminho), { recursive: true });
@@ -1282,7 +1309,7 @@ function soltarBranch(c, task) {
   if (baseSha === '') return { branch_removida: false, branch_motivo: `a branch ${branch} ficou: sem o sha da base gravado não provo que não há commit próprio` };
   if (tip !== baseSha) return { branch_removida: false, branch_motivo: `a branch ${branch} ficou: tem commit próprio além da base` };
   // GM-37 T8: no checkout da entrega (noutra branch o git recusaria por "não mesclada"), provado na hora; sem prova a branch fica. Sem checkout único, ou sem git para dizer, na raiz, como antes.
-  const l = semGit.has(c) ? { caminho: c.raiz, motivo: 'sem_git' } : checkoutParaLer(c.raiz, c.entrega);
+  const l = semGit.has(c.raiz) ? { caminho: c.raiz, motivo: 'sem_git' } : checkoutParaLer(c.raiz, c.entrega);
   if (l.motivo === 'principal' || l.motivo === 'secundario') {
     const p = provarCheckout(l.caminho, c.entrega, { raiz: c.raiz });
     if (!p.ok) return { branch_removida: false, branch_motivo: `a branch ${branch} ficou: ${p.causa}; com esse checkout consertado, rode git -C '${l.caminho.replaceAll("'", "'\\''")}' branch -d ${branch}` };
@@ -1311,7 +1338,6 @@ function fechar(c, task) {
   const v = validarDb(cfg ?? {});
   if (!v.ok) throw new Falha('db_invalido', v.erro);
   let banco = 'n/a';
-  const aviso = v.na ? avisoDeBancoEsquecido(c, task) : [];
   if (!v.na) {
     try {
       banco = soltar(v.db, c.entrega, task).estado;
@@ -1319,6 +1345,7 @@ function fechar(c, task) {
       throw new Falha('banco_nao_solto', `o banco da task ${task} não foi solto (${e.message}); a worktree foi mantida`);
     }
   }
+  const aviso = v.na || banco === 'ausente' ? avisoDeBancoEsquecido(c, task, cfg?.db) : [];
   if (tmpValido !== null) {
     try {
       rmSync(tmpValido, { recursive: true });
@@ -1344,12 +1371,15 @@ function fechar(c, task) {
   return { task, worktree: wt, removida: true, banco, ignorados_removidos: ignorados, ...br, ...(aviso.length > 0 ? { aviso } : {}) };
 }
 
-/** GM-37 T8: a config lida agora não tem `db` e a do commit em que a task abriu tem (o checkout da entrega sumiu, foi recriado ou trocado): o banco clonado pode ter ficado, e o `fechar` o diz, com o comando que o solta. */
-function avisoDeBancoEsquecido(c, task) {
+/**
+ * GM-37 T8: o `fechar` não achou banco para soltar e a config do commit em que a task abriu tem um `db` que não é o lido agora (`db`: ausente ou outro; o checkout da entrega sumiu, foi recriado ou trocado):
+ * o banco clonado pode ter ficado, e o aviso traz o comando que o solta.
+ */
+function avisoDeBancoEsquecido(c, task, db) {
   let cfg;
   try { cfg = configDoCommit(c.raiz, git(c.raiz, 'config', '--get', `branch.${ramo(c, task)}.gabaritoBaseSha`)); } catch { return []; /* sem a base gravada: nada a comparar */ }
-  if (cfg.db === undefined) return [];
-  return [`o banco ${nomeBanco(c.entrega, task)} pode ter ficado: a config do commit em que ${task} abriu tem db, e a lida agora${noCheckout(c, checkoutDe(c)) || ' na raiz principal'} não; numa pasta com a config da entrega, rode db-template.mjs soltar ${task} --entrega ${c.entrega}`];
+  if (cfg.db === undefined || isDeepStrictEqual(cfg.db, db)) return [];
+  return [`o banco ${nomeBanco(c.entrega, task)} pode ter ficado: a config do commit em que ${task} abriu tem db, e a lida agora${noCheckout(c, checkoutDe(c)) || ' na raiz principal'} ${db === undefined ? 'não' : 'tem outro'}; numa pasta com a config da entrega, rode db-template.mjs soltar ${task} --entrega ${c.entrega}`];
 }
 
 /**
@@ -3630,6 +3660,7 @@ function liberarComoSombra(c, plano, task, hash, abordagem) {
  * o plano e o diário da raiz principal, e a spec que o PLANO aponta lida do checkout da branch da entrega (`checkoutDaEntrega`, nunca worktree
  * de task); nunca um caminho de spec vindo de fora. O ok traz também `checkout` (de onde os bytes vieram); toda recusa traz o que já se
  * resolveu (`entrega`, `spec`, `checkout`, `sha256`), além de `erro` e `mensagem`.
+ * GM-37 T8: `aviso` só quando o git não disse em que checkout está a entrega e o plano foi lido da raiz (a causa).
  */
 export function aprovarSpec(cwd, sessao, opcoes = {}) {
   // issue #41: o que já se resolveu vai junto na recusa (entrega, spec, sha), para o dono saber QUAL spec de QUAL entrega foi julgada.
@@ -3645,7 +3676,9 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
       // REQ-APV-1: sem argumento e sem entrega na branch, a recusa lista as entregas ainda sem spec aprovada e o comando de cada uma.
       if (entrega !== undefined || !(e instanceof Falha) || e.erro !== 'entrega_nao_inferida') throw e;
       // GM-36 T6 (REQ-DNO-4): a lista é só das em curso; as terminadas entram na conta, nunca na lista. `/aprovar <ID>` vale para qualquer uma.
-      const { emCurso, terminadas } = entregasSemAprovacao(raizPrincipal(cwd));
+      const raiz = raizPrincipal(cwd);
+      const { emCurso, terminadas } = entregasSemAprovacao(raiz);
+      if (semGit.has(raiz)) resolvido.aviso = semGit.get(raiz);
       if (emCurso.length === 0 && terminadas === 0) throw e;
       const conta = `${terminadas} já terminada${terminadas === 1 ? '' : 's'}`;
       if (emCurso.length === 0) throw new Falha(e.erro, `${e.message}; nenhuma em curso; ${conta}`);
@@ -3668,6 +3701,8 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
       if (daEntrega.length === 0) throw new Falha('spec_ausente', `sem plano.json e sem spec com \`PBI: ${c.entrega}\` em docs/superpowers/specs${tentado(join(checkout, 'docs', 'superpowers', 'specs'))}; nada foi gravado`);
       if (daEntrega.length > 1) throw new Falha('spec_ambigua', `sem plano.json e com ${daEntrega.length} specs com \`PBI: ${c.entrega}\` (${daEntrega.map((s) => s.caminho).join(', ')}); deixe uma só. Nada foi gravado`);
       alvo = { spec: daEntrega[0].caminho };
+    } finally {
+      if (semGit.has(c.raiz)) resolvido.aviso = semGit.get(c.raiz);
     }
     if (typeof alvo?.spec === 'string' && alvo.spec !== '') resolvido.spec = alvo.spec;
     const atual = shaDaSpec(checkout, alvo);
@@ -3688,7 +3723,7 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
     if (contar(lerDiarioEstrito(c.dirEntrega)) <= antesN) {
       throw new Falha('aprovacao_sem_efeito', `o evento foi gravado mas o diário relido não mostra a aprovação do sha256 ${atual.sha256.slice(0, 12)}…; confira o diário`);
     }
-    return { ok: true, spec: atual.spec, sha256: atual.sha256, entrega: c.entrega, checkout };
+    return { ok: true, ...resolvido, spec: atual.spec };
   } catch (e) {
     if (e instanceof Falha) return { ok: false, erro: e.erro, mensagem: e.message, ...resolvido };
     return { ok: false, erro: 'excecao', mensagem: e instanceof Error ? e.message : String(e), ...resolvido };
@@ -3731,6 +3766,7 @@ function aprovacaoSemPlano(c, falha, entregaArg) {
  */
 function entregasSemAprovacao(raiz) {
   const r = { emCurso: [], terminadas: 0 };
+  semGit.delete(raiz); // a 1ª leitura de plano desta lista pergunta ao git; as outras lembram se ele falhou
   let nomes;
   try { nomes = readdirSync(join(raiz, '.harness', 'entregas')).sort(); } catch { return r; }
   for (const id of nomes) {
@@ -3759,7 +3795,7 @@ function entregasSemAprovacao(raiz) {
 function entregaTerminada(raiz, id, eventos) {
   const dir = diario.dirEntrega(raiz, id);
   let plano = null;
-  try { plano = carregarPlano({ raiz, entrega: id, dirEntrega: dir }); } catch { /* ausente, ilegível ou inválido: não prova término */ }
+  try { plano = carregarPlano({ raiz, entrega: id, dirEntrega: dir }, { lembrar: true }); } catch { /* ausente, ilegível ou inválido: não prova término */ }
   const ord = ordenar(eventos);
   // diário fora da tabela: `estadoDe` devolve `{invalido}`, sem `estado`, e a task não conta como fechada
   const fechada = (t) => ['integrada', 'adiada', 'cortada'].includes(estadoDe(ord.eventos.filter((x) => TIPOS_DE_TASK.includes(x.tipo) && x.dados?.task === t.id)).estado);
