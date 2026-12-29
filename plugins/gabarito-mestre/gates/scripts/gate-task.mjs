@@ -150,14 +150,27 @@ export function rodarShell(nome, cmd, cwd, { prazoS, env } = {}) {
  */
 export function falhas(out) {
   const linhas = out.split('\n');
-  const sec = linhas.findIndex((l) => /^✖ failing tests:\s*$/.test(l)); // coluna 0 e a linha inteira: a mensagem de um teste (indentada) ou um nome que a contenham não abrem a seção
+  const sec = linhas.findIndex((l) => /^\s*✖ failing tests:/.test(l));
   const nomes = new Set();
   for (const l of sec >= 0 ? linhas.slice(sec + 1) : linhas) {
     const m = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/.exec(l) ?? /^\s*(?:FALHA|falhou)[: ]+(.+)$/.exec(l);
-    if (m && !CABECALHO_SECAO.test(m[1])) nomes.add(m[1].trim());
+    if (m && !/^(failing tests|tests|suites)/i.test(m[1])) nomes.add(m[1].trim());
   }
   const c = contagem(out);
-  return { nomes: [...nomes], declaradas: c.fail, node: c.node, trechos: trechosDeFalha(linhas, sec) };
+  return { nomes: [...nomes], declaradas: c.fail, node: c.node };
+}
+
+/**
+ * GM-37 T10: a leitura para EXIBIR (os trechos da mensagem e a contagem da linha do resumo). Só alimenta `detalheDaFalha`; o veredito e o rc saem de
+ * `falhas`, `contagem` e `somar`, que seguem como na 2.9.0. Aqui a seção é só `✖ failing tests:` na coluna 0 e linha inteira, um nome que começa por
+ * "tests" ou "suites" é um nome como outro, e o resumo do node só vale na coluna 0 (a mensagem indentada de um teste pode conter o mesmo texto).
+ */
+export function falhasParaExibir(out) {
+  const linhas = out.split('\n');
+  const sec = linhas.findIndex((l) => /^✖ failing tests:\s*$/.test(l));
+  let declaradas = 0;
+  for (const m of out.matchAll(/^(?:ℹ|#) fail (\d+)/gm)) declaradas += Number(m[1]);
+  return { declaradas, trechos: trechosDeFalha(linhas, sec) };
 }
 
 /** O título da seção do node (`✖ failing tests:`) não é nome de teste; um teste cujo nome COMEÇA por "tests" ou "suites" é um nome como outro qualquer. */
@@ -288,7 +301,7 @@ function caber(cab, corpo) {
  */
 export function detalheDaFalha(out, red = new Set()) {
   if (recusaCanario === null) return ['  detalhe da falha omitido: o canário de segredo não carregou (dist/diario.js ausente, ilegível ou sem recusaCanario; rode node gates/scripts/build.mjs)'];
-  const { trechos: todos, declaradas } = falhas(out);
+  const { trechos: todos, declaradas } = falhasParaExibir(out);
   const novos = todos.filter((t) => !red.has(t.nome));
   const mostrar = novos.length ? novos : todos;
   if (!mostrar.length) {
@@ -309,10 +322,10 @@ export function detalheDaFalha(out, red = new Set()) {
   return r;
 }
 
-/** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. Só vale a linha na coluna 0: o resumo do node nunca vem recuado, e a mensagem de um teste que cai (indentada) pode conter o mesmo texto. */
+/** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. */
 function somar(out, chave) {
   let t = null;
-  for (const m of out.matchAll(new RegExp(`^(?:ℹ|#) ${chave} (\\d+)`, 'gm'))) t = (t ?? 0) + Number(m[1]);
+  for (const m of out.matchAll(new RegExp(`^\\s*(?:ℹ|#) ${chave} (\\d+)`, 'gm'))) t = (t ?? 0) + Number(m[1]);
   return t;
 }
 
