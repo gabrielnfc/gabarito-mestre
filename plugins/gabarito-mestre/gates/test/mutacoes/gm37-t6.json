@@ -206,5 +206,13 @@
     "para": "(branch ${dOutra}): a outra entrega a fecha antes de esta abrir a sua`}",
     "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-mutacoes-nao-grava test/loop-dois-caminhos.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6o_de_dentro_da_antiga_a_branch_inteira_vira_a_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "daEntrega = branch.slice('wt/'.length, branch.length - dona.length - 1);",
+    "para": "daEntrega = branch;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-outra-entrega-nos-dois-lados test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
