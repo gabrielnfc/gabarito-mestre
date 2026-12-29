@@ -93,11 +93,17 @@ async function leituraDoPainel() {
  * GM-36 T7 (REQ-DNO-4): o que o responder lê de `loop.mjs`, as MESMAS funções do painel, sem cópia: a raiz do checkout DA SESSÃO (`checkoutDaSessao`, de onde o painel lê as specs), `lerSpecs`
  * (a regra de cabeçalho e de padrão de id do painel) e `carregarPlano` (o plano que a trilha vê). Import tardio, depois da posse: `loop.mjs` puxa `vaga.js`, que pode faltar;
  * o que não carrega ou não resolve vira `Falha` com a causa, nunca uma lista de specs vazia calada.
+ * GM-37 T8: a 1ª leitura de plano da resposta pergunta ao git em que checkout está a entrega; se ele não responde, as outras leem da raiz sem perguntar de novo (`lembrar`).
  */
+let avisoDoGit; // GM-37 T8: a causa do git que não disse em que checkout está a entrega (o plano saiu da raiz); `decidir` a zera no começo e a põe no fim do texto
 async function carregarDoLoop(cwd) {
   try {
-    const { checkoutDaSessao, lerSpecs, carregarPlano, falhaDoGit } = await import('./loop.mjs');
-    return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano, falhaDoGit };
+    const { checkoutDaSessao, lerSpecs, carregarPlano: lerDoLoop, falhaDoGit } = await import('./loop.mjs');
+    let lembrar = false;
+    const carregarPlano = (c) => {
+      try { return lerDoLoop(c, { lembrar }); } finally { lembrar = true; avisoDoGit = falhaDoGit(c.raiz); }
+    };
+    return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano };
   } catch (e) {
     throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
   }
@@ -138,18 +144,13 @@ const recusaDaRaiz = (e) => bloquear(e?.erro === 'git_indisponivel' || e?.erro =
 /**
  * O plano que o painel vê (`carregarPlano` de `loop.mjs`, o mesmo, com a mesma validação): `{tasks: [ids]}`; ausente ou inválido ⇒ `null`, como o painel (sem plano a trilha não o conta).
  * Um `plano.json` que só tem `tasks` mas não passa na validação NÃO identifica a entrega aqui, como lá.
- * GM-37 T8: a 1ª leitura desta resposta pergunta ao git em que checkout está a entrega; se ele não responde, as outras leem da raiz sem perguntar de novo (`lembrar`), e a causa vai a `ctxHook.avisar`.
  */
 function lerPlano(ctxHook, raiz, id) {
-  const lembrar = ctxHook.perguntou === true;
-  ctxHook.perguntou = true;
   try {
-    const plano = ctxHook.carregarPlano({ raiz, entrega: id, dirEntrega: diario.dirEntrega(raiz, id) }, { lembrar });
+    const plano = ctxHook.carregarPlano({ raiz, entrega: id, dirEntrega: diario.dirEntrega(raiz, id) });
     return { tasks: plano.tasks.map((t) => t.id) };
   } catch {
     return null;
-  } finally {
-    ctxHook.avisar(ctxHook.falhaDoGit(raiz));
   }
 }
 
@@ -380,14 +381,14 @@ const respostasDe = (eventos, id) => eventos.filter((e) => e.tipo === 'dono.resp
 
 /** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `opcoes.antes`/`depois`: só o teste usa. GM-37 T8: a causa do git que não respondeu vai no fim do texto, 1 vez. */
 export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
-  let aviso;
-  const saida = await decidirSemAviso(texto, cwdProcesso, opcoes, (a) => { aviso = a; });
-  if (aviso === undefined || saida === null) return saida;
+  avisoDoGit = undefined;
+  const saida = await decidirSemAviso(texto, cwdProcesso, opcoes);
+  if (avisoDoGit === undefined) return saida;
   const campo = saida.systemMessage === undefined ? 'reason' : 'systemMessage';
-  return { ...saida, [campo]: `${saida[campo].replace(/\.$/, '')}. Aviso: ${aviso}.` };
+  return { ...saida, [campo]: `${saida[campo].replace(/\.$/, '')}. Aviso: ${avisoDoGit}.` };
 }
 
-async function decidirSemAviso(texto, cwdProcesso, opcoes, avisar) {
+async function decidirSemAviso(texto, cwdProcesso, opcoes) {
   try {
     if (texto === null || String(texto).trim() === '') return bloquear('stdin do hook ausente; nada foi gravado');
     let o;
@@ -411,7 +412,7 @@ async function decidirSemAviso(texto, cwdProcesso, opcoes, avisar) {
       const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
       let raiz;
       try { raiz = await raizPrincipal(cwd); } catch (e) { return recusaDaRaiz(e); }
-      const ctxHook = { sessao: sessaoStdin, cwd, avisar, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
+      const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
       return ehLote ? lote(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, palavras.length === 2 ? palavras[1] : null) : await adiar(raiz, ctxHook, sessaoStdin ?? SESSAO_PADRAO, id);
     }
     if (/^herdar:/.test(id)) return bloquear('perguntas de herança não são respondidas por este comando; nada foi gravado');
@@ -424,7 +425,7 @@ async function decidirSemAviso(texto, cwdProcesso, opcoes, avisar) {
     const cwd = typeof o.cwd === 'string' && o.cwd !== '' ? o.cwd : cwdProcesso;
     let raiz;
     try { raiz = await raizPrincipal(cwd); } catch (e) { return recusaDaRaiz(e); }
-    const ctxHook = { sessao: sessaoStdin, cwd, avisar, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
+    const ctxHook = { sessao: sessaoStdin, cwd, ...(await carregarDoLoop(cwd)), ...(await leituraDoPainel()) };
 
     const opcao = porBotao ? Number(palavras[1]) : null;
     const a = avaliar(raiz, ctxHook, id, opcao);
