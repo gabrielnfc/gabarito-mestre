@@ -624,9 +624,11 @@ function checkoutsDaEntrega(principal: string, entrega: string): { achados: stri
  * `planoIlegivel`: o `plano.json` escolhido existe e não se leu. `registroIlegivel`: sem plano na raiz, o registro das worktrees não se leu (não se sabe onde o plano está).
  * `secundarios`: quantos checkouts secundários carregam a entrega; `nosDois`: a raiz e o único secundário têm `plano.json` (só aí a escolha por data pede o git, e os scripts só o chamam nesse caso e com 2 ou mais secundários).
  */
-export function dirDoPlanoPorArquivo(principal: string, entrega: string): { raiz: string; dir: string; planoIlegivel: boolean; registroIlegivel: boolean; secundarios: number; nosDois: boolean } {
+export function dirDoPlanoPorArquivo(principal: string, entrega: string, completo = false): { raiz: string; dir: string; planoIlegivel: boolean; registroIlegivel: boolean; secundarios: number; nosDois: boolean } {
   const dirP = dirEntrega(principal, entrega);
   const naRaiz = presenca(join(dirP, 'plano.json'));
+  // com o plano na raiz o registro do git só se lê a pedido (`completo`: o Stop e o relógio contam os checkouts); a guarda roda a cada chamada de ferramenta e não paga a leitura
+  if (naRaiz !== 'ausente' && !completo) return { raiz: principal, dir: dirP, planoIlegivel: naRaiz === 'ilegivel', registroIlegivel: false, secundarios: 0, nosDois: false };
   const c = checkoutsDaEntrega(principal, entrega);
   const secundarios = c.ilegivel ? 0 : c.achados.length;
   const base = { planoIlegivel: false, registroIlegivel: false, secundarios, nosDois: false };
