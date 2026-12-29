@@ -230,17 +230,38 @@ export function ehViradaDePreVersao(pr: { titulo?: unknown; branch?: unknown; pr
   return !(typeof alvo === 'string' && versoes.includes(alvo.toLowerCase()));
 }
 
-/**
- * GM-21 DT1 (emenda 1): os ids das tasks do `plano.json` VÁLIDO da entrega (`validarPlano`), para a fase PR de `trilhaDe` (a regra única de "publicada") saber
- * se o plano está aberto. Ausente, ilegível ou inválido ⇒ `[]` (a regra de hoje). Nunca lança.
- */
-function tasksDoPlano(dir: string): string[] {
+/** O `plano.json` de um lugar: `ausente`; `ilegivel` (o caminho não se confere: sem permissão, elo em laço); `invalido` (existe e não abre como arquivo, não é JSON ou não passa em `validarPlano`); `valido`, com os ids das tasks. Nunca lança. */
+type PlanoClassificado = { estado: 'ausente' | 'ilegivel' | 'invalido' | 'valido'; tasks: string[] };
+function classificarPlano(dir: string): PlanoClassificado {
+  const arquivo = join(dir, 'plano.json');
+  const p = presenca(arquivo);
+  if (p !== 'existe') return { estado: p, tasks: [] };
   try {
-    const v = validarPlano(JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8')));
-    return v.ok ? v.plano.tasks.map((t) => t.id) : [];
-  } catch {
-    return [];
-  }
+    const v = validarPlano(JSON.parse(readFileSync(arquivo, 'utf8')));
+    if (v.ok) return { estado: 'valido', tasks: v.plano.tasks.map((t) => t.id) };
+  } catch { /* não abre ou não é JSON: inválido */ }
+  return { estado: 'invalido', tasks: [] };
+}
+
+/**
+ * GM-37 T13 (emenda 11), a prova ÚNICA de "publicada" pelos planos: lê por arquivo o `plano.json` da raiz principal, do checkout da sessão e de cada checkout registrado (`lugaresDaEntrega`), e não o de um plano escolhido.
+ * `impede`: plano inválido ou ilegível fora da raiz, ou ilegível nela. Na raiz, ausente ou inválido vale como lista vazia (DT1 da GM-21).
+ * `tasks`: as de TODOS os planos válidos; a fase PR de `trilhaDe` só publica sem nenhuma aberta. `algum`: há `plano.json` em algum lugar.
+ * `semProva` (só pesa sem plano em lugar nenhum): há registro não conferido ou outro lugar com a pasta da entrega.
+ * Limite, registro não conferido: com plano lido em algum lugar, o checkout que o registro não deixa achar (sem `gitdir`, registro sem permissão) não barra: decidem os planos que se leram.
+ * Limite, checkout movido à mão: visto de outra sessão a pasta do registro sumiu, e o plano que só ele tem não se lê (`git worktree repair` conserta o registro).
+ * Limite, repositório nu com worktrees: o `.git` de cada uma não leva a uma raiz principal com `.git/worktrees`; só o plano do checkout da sessão se lê, como na 2.9.0.
+ */
+function provaDosPlanos(principal: string, entrega: string, raizSessao: string): { impede: boolean; algum: boolean; semProva: boolean; tasks: string[] } {
+  const raiz = classificarPlano(dirEntrega(principal, entrega));
+  const { lugares, naoConferido } = lugaresDaEntrega(principal, entrega, raizSessao);
+  const fora = lugares.map((l) => classificarPlano(dirEntrega(l.caminho, entrega)));
+  return {
+    impede: raiz.estado === 'ilegivel' || fora.some((p) => p.estado === 'invalido' || p.estado === 'ilegivel'),
+    algum: [raiz, ...fora].some((p) => p.estado !== 'ausente'),
+    semProva: naoConferido || lugares.some((l) => l.pasta !== 'ausente'),
+    tasks: [raiz, ...fora].flatMap((p) => p.tasks),
+  };
 }
 
 /** A versão-alvo da entrega: `Versão: X.Y.Z[-pre]` no cabeçalho da spec que o `plano.json` aponta (`spec`, relativo à raiz). Qualquer falha ⇒ `null` (alvo desconhecido). */
@@ -264,11 +285,9 @@ const SESSOES_LIGADAS_MAX = 64;
 export function entregaPublicada(raiz: string, entrega: string | null, sessao: string | null = null): boolean {
   if (entrega === null || !/^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/.test(entrega)) return false;
   try {
-    // GM-37 T13: o diário é o da raiz principal (sem a pasta da entrega lá, o do checkout da sessão) e o plano, o do checkout da entrega; o que não se lê nunca dá a entrega por publicada
+    // GM-37 T13: o diário é o da raiz principal (sem a pasta da entrega lá, o do checkout da sessão); o que não se lê nunca dá a entrega por publicada
     const rd = raizDoDiario(raiz, entrega);
     if (rd.ilegivel) return false;
-    const pl = dirDoPlanoPorArquivo(rd.principal, entrega, false, raiz);
-    if (pl.planoIlegivel || pl.registroIlegivel) return false;
     const dir = dirEntrega(rd.raiz, entrega);
     if (!existsSync(dir)) return false;
     // Antes de ler: `events.*.jsonl` que não é arquivo regular (FIFO trava a leitura, symlink traz texto de fora) ⇒ não afirma, sem abrir.
@@ -278,6 +297,14 @@ export function entregaPublicada(raiz: string, entrega: string | null, sessao: s
     const lido = lerEstrito(dir);
     if (!lido.ok) return false;
     const todos = lido.eventos;
+    // GM-15 T3 (REQ-ENT-1 c): com `entrega.encerrada` no diário o estado é só ele (sem `entrega.reaberta` posterior); a ligação por sessão (`dono.resposta`,
+    // inclusive o "feito" de pendência) não vence o encerramento nem o reabre. A regra antiga (abaixo) vale só para entrega sem `entrega.encerrada`.
+    if (todos.some((e) => e.tipo === 'entrega.encerrada' && objeto(e.dados)?.entrega === entrega)) return encerramentoDe(todos, entrega).encerrada;
+    // GM-37 T13 (emenda 11): só com a prova dos planos de todos os lugares. Sem plano em lugar nenhum vale a dúvida: 2 ou mais checkouts da entrega, registro não conferido ou a pasta dela em outro lugar ⇒ false
+    const prova = provaDosPlanos(rd.principal, entrega, raiz);
+    if (prova.impede) return false;
+    const pl = dirDoPlanoPorArquivo(rd.principal, entrega, false, raiz);
+    if (!prova.algum && (pl.duvida || prova.semProva)) return false;
     // GM-15 T34 (MAJOR-1 da review r1): o fato `pr` de um PR de VIRADA DE PRÉ-VERSÃO não publica (a mesma função do `medir`, `ehViradaDePreVersao`); o resto do diário segue.
     const alvoVersao = versaoAlvo(pl.raiz, pl.dir);
     const eventos = todos.filter((e) => {
@@ -285,17 +312,6 @@ export function entregaPublicada(raiz: string, entrega: string | null, sessao: s
       const v = e.tipo === 'fato.medido' && d?.chave === 'pr' ? objeto(d.valor) : null;
       return v === null || !ehViradaDePreVersao(v, alvoVersao);
     });
-    // GM-15 T3 (REQ-ENT-1 c): com `entrega.encerrada` no diário o estado é só ele (sem `entrega.reaberta` posterior); a ligação por sessão (`dono.resposta`,
-    // inclusive o "feito" de pendência) não vence o encerramento nem o reabre. A regra antiga (abaixo) vale só para entrega sem `entrega.encerrada`.
-    if (eventos.some((e) => e.tipo === 'entrega.encerrada' && objeto(e.dados)?.entrega === entrega)) return encerramentoDe(eventos, entrega).encerrada;
-    // GM-37 T13 (regra da Sombra): sem plano achado e com mais de um checkout da entrega (ou um que o arquivo não confere) os fatos não decidem: não se dá por publicada a entrega cujo plano não se sabe onde está
-    if (pl.duvida) return false;
-    // GM-37 T13, a invariante da publicada: só com PROVA. Plano achado (o da raiz ou o do único checkout da entrega) ⇒ as tasks dele decidem abaixo. Sem plano achado, só a prova por arquivo de que não há outro lugar com a pasta da entrega
-    // (nenhum registrado de qualquer branch, nem o da sessão, e nenhum registro que não se confira: HEAD solto, `.invalid`, gitdir que não resolve, ilegível) deixa os fatos publicarem; o resto é dúvida ⇒ false
-    if (presenca(join(pl.dir, 'plano.json')) !== 'existe') {
-      const outros = lugaresDaEntrega(rd.principal, entrega, raiz);
-      if (outros.naoConferido || outros.lugares.some((l) => l.pasta !== 'ausente')) return false;
-    }
     const medido =(chave: string): Array<Record<string, unknown>> =>
       eventos.flatMap((e) => {
         const d = objeto(e.dados);
@@ -307,9 +323,9 @@ export function entregaPublicada(raiz: string, entrega: string | null, sessao: s
     const specs = [...porCaminho.values()].map((v) => ({ caminho: v.caminho as string, pbi: entrega, sha256: typeof v.sha256 === 'string' ? v.sha256 : '', secoes: typeof v.secoes === 'number' ? v.secoes : 0, titulo: '' }));
     let ledger = false;
     try { ledger = lstatSync(join(raiz, ledgerDirDe(raiz), `${entrega}.md`)).isFile(); } catch { /* sem ledger */ }
-    const temPlano = existsSync(join(pl.dir, 'plano.json')) || medido('plano').length > 0;
+    const temPlano = prova.algum || medido('plano').length > 0;
     // O ID entra como a própria branch e como o padrão (escapado): a identificação não depende da branch atual nem da config.
-    const base = { branch: entrega, idPadrao: entrega.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'), specs, plano: temPlano ? { tasks: tasksDoPlano(pl.dir) } : null, ledger, ultimas: [] };
+    const base = { branch: entrega, idPadrao: entrega.replace(/[.*+?^${}()|[\]\\-]/g, '\\$&'), specs, plano: temPlano ? { tasks: prova.tasks } : null, ledger, ultimas: [] };
     const qualquer = sessao === SESSAO_QUALQUER;
     // "Qualquer sessão" vale só para a ligação POSTERIOR ao último PR mergeado da entrega: resposta anterior à publicação atual não destrava,
     // e uma republicação (PR novo mergeado) exige nova resposta do dono. ts ilegível não é "posterior" (recusa).
