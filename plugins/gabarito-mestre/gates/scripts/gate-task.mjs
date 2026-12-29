@@ -176,7 +176,9 @@ export function falhasParaExibir(out) {
 /** O título da seção do node (`✖ failing tests:`) não é nome de teste; um teste cujo nome COMEÇA por "tests" ou "suites" é um nome como outro qualquer. */
 const CABECALHO_SECAO = /^failing tests:?$/i;
 const NOME_FALHA = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/;
-const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !CABECALHO_SECAO.test(m[1]) ? m[1].trim() : null; };
+/** O todo que cai no spec leva `# <motivo>` DEPOIS da duração, no fim da linha (`⚠` no Node 24, `✖` no 22); um `# TODO` antes da duração é parte do nome. */
+const TODO_NO_FIM = /\(\d[\d.]*ms\) # (?!.*\(\d[\d.]*ms\)).*$/;
+const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !CABECALHO_SECAO.test(m[1]) && !TODO_NO_FIM.test(l) ? m[1].trim() : null; };
 const ULTIMAS_ANTES = 40;
 const SO_TEST_FAILED = /^\s*(?:error: )?'test failed'$/;
 

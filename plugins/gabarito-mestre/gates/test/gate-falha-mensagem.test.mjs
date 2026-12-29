@@ -863,6 +863,26 @@ describe('gate-falha-mensagem c2r2: o marcador do leitor dentro do nome ou da me
   });
 });
 
+describe('gate-falha-mensagem ci-node22: o todo que cai no spec, com o texto dos dois Nodes', () => {
+  const cena = (marca, nome, dur, motivo, msg = 'm') => [
+    `${marca} ${nome} (${dur}ms) # ${motivo}`, '✖ failing tests:', '', 'test at /x/t.test.mjs:1:1', `${marca} ${nome} (${dur}ms) # ${motivo}`, `  Error: ${msg}`, '      at x (/x/t.test.mjs:1:1)',
+  ].join('\n');
+  test('gate-todo-do-spec-nos-dois-nodes: ⚠ (Node 24) e ✖ (Node 22), com TODO ou com motivo, não ganham trecho', () => {
+    for (const marca of ['⚠', '✖']) for (const motivo of ['TODO', 'porque sim']) {
+      const t = falhasParaExibir(cena(marca, 'a x', '0.355667', motivo)).trechos;
+      assert.equal(t.length, 0, `${marca} # ${motivo}: ${JSON.stringify(t)}`);
+    }
+  });
+  test('gate-todo-antes-da-duracao-e-nome: o # TODO no meio do nome, com a duração depois, segue sendo falha, no ✖ dos dois Nodes', () => {
+    const out = `✖ d # TODO x (0.074041ms)\n✖ failing tests:\n\ntest at /x/t.test.mjs:1:1\n✖ d # TODO x (0.074041ms)\n  Error: m4\n`;
+    const t = falhasParaExibir(out).trechos;
+    assert.deepEqual(t.map((x) => x.nome), ['d # TODO x']);
+    assert.ok(t[0].linhas.some((l) => l.includes('m4')));
+    const motivoCom = falhasParaExibir(`✖ d (1ms) # note (2ms)\n✖ failing tests:\n\ntest at /x/t.test.mjs:1:1\n✖ d (1ms) # note (2ms)\n  Error: m5\n`).trechos;
+    assert.equal(motivoCom.length, 1, 'duas durações na linha: a primeira é do nome, não é todo');
+  });
+});
+
 describe('gate-falha-mensagem c2r2: nome que começa pelo título da seção ou por palavras do resumo', () => {
   test('gate-nome-comeca-por-tests: testes chamados `tests ...`, `suites ...` e `failing tests: ...` que caem têm trecho, em spec e em TAP', () => {
     const nomes = ['tests do parser', 'Suites de borda', 'failing tests: caso y'];
