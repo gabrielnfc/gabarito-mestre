@@ -1258,8 +1258,7 @@ describe('o corte do ps se registra em quem chama (REQ-GAT-5, GM-37 T1)', () => 
     assert.equal(l.cortadas, 1, 'cortada pelo prazo');
   });
 
-  testeBase('ps-lento-e-so-nao-e-corte: o ps demora 0,5 s e responde: a leitura é viva e nenhum corte entra no registro', async () => {
-    zera();
+  test('ps-lento-e-so-nao-e-corte: o ps demora 0,5 s e responde: a leitura é viva e nenhum corte entra no registro', async () => {
     const r = await comPathDe(psComCorpo('sleep 0.5'), () => lerProcesso(process.pid));
     assert.equal(r.estado, 'vivo');
     const l = leiturasDoPs();
@@ -1273,8 +1272,7 @@ describe('o corte do ps se registra em quem chama (REQ-GAT-5, GM-37 T1)', () => 
     assert.equal(leiturasDoPs().total, 0, 'só o ps entra no registro');
   });
 
-  testeBase('falha-do-ps-nao-e-corte: o ps sai com erro (exit 1): a leitura é ilegível e nenhum corte entra no registro', async () => {
-    zera();
+  test('falha-do-ps-nao-e-corte: o ps sai com erro (exit 1): a leitura é ilegível e nenhum corte entra no registro', async () => {
     const r = await comPathDe(psComCorpo('exit 1'), () => lerProcesso(process.pid));
     assert.equal(r.estado, 'ilegivel');
     const l = leiturasDoPs();
