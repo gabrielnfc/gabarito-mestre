@@ -748,9 +748,9 @@ describe('registro: a saída da recusa funciona em cada estado que prende a bran
       renameSync(t, dirs.at(-1));
     }
 
-    test('registro-prova-o-checkout: pastas de A e de B trocadas à mão ⇒ nada em A; seguida a saída, commita em B, com 2 ou 3 pastas na troca', () => {
-      for (const tres of [false, true]) {
-        const c = cena({ principal: 'main', ramoB: RAMO_B });
+    for (const tres of [false, true]) {
+      test(`registro-prova-o-checkout: pastas de A e de B trocadas à mão, ${tres ? 3 : 2} na troca ⇒ nada em A; seguida a saída, commita em B`, () => {
+        const c = cena({ principal: 'main' });
         const b = secundario(c, 'wt b', RAMO_B);
         const a = secundario(c, 'wt a', '-b', RAMO_A, 'main');
         const todas = tres ? [b, a, secundario(c, 'wt x', '-b', 'feat/x', 'main')] : [b, a];
@@ -759,8 +759,8 @@ describe('registro: a saída da recusa funciona em cada estado que prende a bran
         seguir(c, m, `git worktree repair ${todas.map((d) => `'${d}'`).join(' ')}`);
         commita(c, todas.at(-1)); // onde a pasta de B está
         assert.equal(foto(b).status, '', 'a pasta de A segue limpa');
-      }
-    });
+      });
+    }
 
     test('registro-prova-o-checkout: a pasta de A posta no lugar da de B, que sumiu ⇒ devolver a de A; seguidas as 2 saídas, commita em B', () => {
       const c = cena({ principal: 'next' });
