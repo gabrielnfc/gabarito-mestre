@@ -1094,5 +1094,69 @@
     "para": "const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-regras-iguais test/gate-falha-mensagem.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4_V2_todo_sem_exigir_a_duracao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = / # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4a_duvidoso_nao_e_marcado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "          if (TODO_NO_FIM.test(l)) atual.duvidoso = true;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4b_duvidoso_na_ordem_da_saida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const mostrar = [...base.filter((t) => !t.duvidoso), ...base.filter((t) => t.duvidoso)];",
+    "para": "const mostrar = base;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duvidoso-so-ocupa-vaga-que-sobra test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4c_duvidoso_primeiro",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const mostrar = [...base.filter((t) => !t.duvidoso), ...base.filter((t) => t.duvidoso)];",
+    "para": "const mostrar = [...base.filter((t) => t.duvidoso), ...base.filter((t) => !t.duvidoso)];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4d_sem_marca_no_cabecalho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": " (pode ser todo)'",
+    "para": "'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4e_certa_tambem_marcada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${t.duvidoso ? ' (pode ser todo)' : ''}",
+    "para": "${' (pode ser todo)'}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4f_duvidoso_descartado_do_red",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const base = novos.length ? novos : todos;",
+    "para": "const base = todos;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duvidoso-fora-do-red test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4g_tap_com_duracao_e_motivo_vira_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const nome = m && !TODO_NO_FIM.test(linhas[i]) ? nomeReal(linhas[i]) : null;",
+    "para": "const nome = m ? nomeReal(linhas[i]) : null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-com-duracao-e-motivo-nao-e-falha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

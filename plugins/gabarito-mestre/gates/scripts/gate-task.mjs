@@ -176,9 +176,13 @@ export function falhasParaExibir(out) {
 /** O título da seção do node (`✖ failing tests:`) não é nome de teste; um teste cujo nome COMEÇA por "tests" ou "suites" é um nome como outro qualquer. */
 const CABECALHO_SECAO = /^failing tests:?$/i;
 const NOME_FALHA = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/;
-/** O todo que cai no spec leva `# <motivo>` DEPOIS da duração, no fim da linha (`⚠` no Node 24, `✖` no 22); um `# TODO` antes da duração é parte do nome. */
+/**
+ * O todo que cai no spec leva `# <motivo>` DEPOIS da duração, no fim da linha: `⚠` no Node 24 (não é lido como falha) e `✖` no 22. O texto não separa
+ * com certeza esse todo de uma falha cancelada cujo nome imita isso (`✖ cota (3ms) # x`), então no `✖` ele é DUVIDOSO: aparece depois das falhas certas,
+ * marcado, e só ocupa vaga do teto que sobrar. Sem duração (`✖ caso # 2`) é falha certa. Um `# TODO` antes da duração é parte do nome.
+ */
 const TODO_NO_FIM = /\(\d[\d.]*ms\) # (?!.*\(\d[\d.]*ms\)).*$/;
-const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !CABECALHO_SECAO.test(m[1]) && !TODO_NO_FIM.test(l) ? m[1].trim() : null; };
+const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !CABECALHO_SECAO.test(m[1]) ? m[1].trim() : null; };
 const ULTIMAS_ANTES = 40;
 const SO_TEST_FAILED = /^\s*(?:error: )?'test failed'$/;
 
@@ -227,6 +231,7 @@ function trechosDeFalha(linhas, sec) {
           if (atual?.nome) fecha();
           atual ??= { nome: null, local: null, linhas: [] };
           atual.nome = nome;
+          if (TODO_NO_FIM.test(l)) atual.duvidoso = true;
         } else if (atual?.nome) atual.linhas.push(l);
       }
     }
@@ -235,7 +240,7 @@ function trechosDeFalha(linhas, sec) {
   }
   for (let i = 0; i < linhas.length; i++) {
     const m = /^(\s*)not ok \d+ - /.exec(linhas[i]);
-    const nome = m ? nomeReal(linhas[i]) : null;
+    const nome = m && !TODO_NO_FIM.test(linhas[i]) ? nomeReal(linhas[i]) : null;
     if (nome === null || / # TODO\b/.test(linhas[i]) || linhas[i + 1] !== `${m[1]}  ---`) continue;
     const fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);
     if (fim < 0) continue;
@@ -326,7 +331,8 @@ export function detalheDaFalha(out, red = new Set()) {
   out = semPem(out);
   const { trechos: todos, declaradas } = falhasParaExibir(out);
   const novos = todos.filter((t) => !red.has(t.nome));
-  const mostrar = novos.length ? novos : todos;
+  const base = novos.length ? novos : todos;
+  const mostrar = [...base.filter((t) => !t.duvidoso), ...base.filter((t) => t.duvidoso)];
   if (!mostrar.length) {
     const fim = String(out).trimEnd();
     return fim === '' ? [] : fim.split('\n').slice(-ULTIMAS_LINHAS).map((l) => margem(cortarLinha(linhaLimpa(l), TETO_LINHA)));
@@ -337,7 +343,7 @@ export function detalheDaFalha(out, red = new Set()) {
     const localCheio = t.local ? limpoTxt(t.local, Infinity) : '';
     const nome = cortarLinha(nomeCheio, TETO_NOME);
     const local = t.local ? ` (${cortarLinha(localCheio, TETO_NOME)})` : '';
-    const cab = `  falha ${i + 1} de ${mostrar.length}: ${recusaCanario(`${nomeCheio} ${localCheio}`) === null ? `${nome}${local}` : OMITIDA}`;
+    const cab = `  falha ${i + 1} de ${mostrar.length}: ${recusaCanario(`${nomeCheio} ${localCheio}`) === null ? `${nome}${local}` : OMITIDA}${t.duvidoso ? ' (pode ser todo)' : ''}`;
     r.push(...caber(cab, t.linhas));
   }
   if (mostrar.length > TETO_FALHAS) r.push(`  mais ${mostrar.length - TETO_FALHAS} falha(s) não mostrada(s) (teto de ${TETO_FALHAS})`);
