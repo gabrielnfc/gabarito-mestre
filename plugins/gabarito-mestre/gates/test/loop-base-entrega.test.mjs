@@ -381,11 +381,9 @@ describe('que plano vale', () => {
 
   test('plano-mais-recente: toda recusa do plano lido de B diz o checkout; igual nos dois, nenhum aviso', () => {
     const t = (x) => planoDe([{ ...TASKS[0], ...x }], B);
-    for (const plano of ['{', { entrega: B }, planoDe(TASKS, 'GM-21'), t({ id: 'T 1' }), planoDe([TASKS[0], { ...TASKS[0], id: 't1' }], B), t({ arquivos: [] }), t({ arquivos: ['src/*.txt'] })]) {
-      const m = recusa(cenaCom(plano).cli(['proxima', '--vivos', '0']), 'plano_invalido');
-      assert.match(m, / no checkout .*wt b$/, m);
-    }
-    function cenaCom(plano) { return cena({ plano }); }
+    const planos = ['{', { entrega: B }, planoDe(TASKS, 'GM-21'), t({ id: 'T 1' }), planoDe([TASKS[0], { ...TASKS[0], id: 't1' }], B), t({ arquivos: [] }), t({ arquivos: ['src/*.txt'] })];
+    const ditos = planos.map((plano) => recusa(cena({ plano }).cli(['proxima', '--vivos', '0']), 'plano_invalido'));
+    for (const m of ditos) assert.match(m, / no checkout .*wt b$/, m);
     const c = cena();
     rmSync(join(c.dirPlano, 'plano.json'));
     mkdirSync(join(c.dirPlano, 'plano.json'));
@@ -714,9 +712,10 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
       c.aprovar('T1');
       const consertar = quebrar(c);
       const antes = [foto(c.amb.dir), refsDe(c), c.tipos().filter((t) => t !== 'operacao.falhou')];
-      tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), c.b, 'repita');
+      const saida = nome.startsWith('trocada') ? 'se as pastas foram trocadas à mão, desfaça a troca' : 'refaça o .git dela (git worktree repair)';
+      tem(recusa(c.cli(['abrir', 'T2']), 'base_fora_da_entrega'), c.b, saida, 'e repita');
       const i = c.cli(['integrar', 'T1']);
-      tem(recusa(i, 'base_divergente'), c.b, 'repita');
+      tem(recusa(i, 'base_divergente'), c.b, saida, 'e repita');
       assert.deepEqual([i.j.merge, i.j.evento], [false, false]);
       assert.deepEqual([foto(c.amb.dir), refsDe(c), c.tipos().filter((t) => t !== 'operacao.falhou')], antes);
       assert.equal(existsSync(c.wt('T2')), false);
@@ -773,7 +772,16 @@ describe('prova-antes-de-escrever: a lista do git diz B, a pasta não', () => {
 });
 
 describe('cláusulas de cada regra', () => {
-  test('mutacoes-no-escopo-de-b: o arquivo no escopo da task de B grava na worktree dela, sem o campo checkout', () => {
+  test('abrir-parte-da-branch-de-b: com o principal em HEAD solto e 1 secundário, a task nasce no commit de B e a base gravada é a branch dele', () => {
+    const c = cena();
+    g(c.amb.dir, 'checkout', '-q', '--detach');
+    ok(c.cli(['proxima', '--vivos', '0']));
+    const ab = ok(c.cli(['abrir', 'T1']));
+    const gravado = (k) => g(c.amb.dir, 'config', '--get', `branch.wt/${B}-T1.${k}`).trim();
+    assert.deepEqual([ab.base, topo(c.wt('T1')), gravado('gabaritoBase'), gravado('gabaritoBaseSha')], [RAMO_B, topo(c.b), RAMO_B, topo(c.b)]);
+  });
+
+  test('mutacoes-no-escopo-de-b:o arquivo no escopo da task de B grava na worktree dela, sem o campo checkout', () => {
     const c = cena({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/b1.txt', 'src/mut.json'], mutacoes: 'src/mut.json' }], B) });
     ok(c.cli(['abrir', 'T1']));
     ok(c.cli(['iniciar', 'T1', 'implementador']));
@@ -785,18 +793,16 @@ describe('cláusulas de cada regra', () => {
     assert.deepEqual(JSON.parse(readFileSync(join(c.wt('T1'), 'src/mut.json'), 'utf8')), lista);
   });
 
-  test('escopo-de-pasta-que-so-b-tem: a pasta do escopo que só existe em B vale como pasta no mutacoes, no mutar e no integrar', () => {
-    const c = cena({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['so-de-b'], mutacoes: 'so-de-b/mut.json' }], B) });
-    escreverJson(join(c.b, 'so-de-b/x.txt'), 'x\n');
-    g(c.b, 'add', 'so-de-b');
-    g(c.b, 'commit', '-q', '-m', 'chore(GM-20): pasta');
+  test('escopo-pelo-checkout-de-b: arquivo do escopo que em A é pasta de mesmo nome segue no escopo, no mutacoes, no mutar e no integrar', () => {
+    const c = cena({ plano: planoDe([{ id: 'T1', deps: [], arquivos: ['dado', 'mut.json'], mutacoes: 'mut.json' }], B) });
+    for (const p of ['dado', 'mut.json']) mkdirSync(join(c.amb.dir, p)); // na árvore de A são pastas
     ok(c.cli(['abrir', 'T1']));
     ok(c.cli(['iniciar', 'T1', 'implementador']));
     const de = join(c.amb.tmpSistema, 'de.json');
-    escreverJson(de, [{ nome: 'm1', arquivo: 'so-de-b/x.txt', de: 'y', para: 'z', teste: 'grep -q y so-de-b/x.txt' }]);
+    escreverJson(de, [{ nome: 'm1', arquivo: 'dado', de: 'y', para: 'z', teste: 'grep -q y dado' }]);
     assert.equal(ok(c.cli(['mutacoes', 'T1', '--de', de])).gravado_em, 'worktree');
-    c.commit('T1', 'so-de-b/x.txt', 'y\n');
-    c.commit('T1', 'so-de-b/mut.json', readFileSync(de, 'utf8'));
+    c.commit('T1', 'dado', 'y\n');
+    c.commit('T1', 'mut.json', readFileSync(de, 'utf8'));
     ok(c.cli(['concluir', 'T1']));
     ok(c.cli(['iniciar', 'T1', 'revisor']));
     assert.equal(ok(c.cli(['mutar', 'T1', 'm1'])).mortas, 1);
@@ -809,6 +815,8 @@ describe('cláusulas de cada regra', () => {
     ok(c.cli(['abrir', 'T1']));
     g(c.b, 'checkout', '-q', '-b', 'outra-coisa');
     recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega');
+    g(c.amb.dir, 'checkout', '-q', '-b', 'wt/GM-10-T1');
+    recusa(c.cli(['abrir', 'T1']), 'base_fora_da_entrega'); // a branch de task é de outra entrega
     g(c.b, 'checkout', '-q', RAMO_B);
     assert.equal(ok(c.cli(['abrir', 'T1'])).ja_aberta, true);
   });
