@@ -761,14 +761,14 @@ describe('stop: a pasta que existe e o git parado', () => {
   });
 
   // As chamadas de git do Stop da 2.9.0 (o código do commit 33e5c061, sem a T7), medidas com este mesmo git de mentira e o diário em cadeia válida (com cadeia inválida a regra de
-  // entrega publicada sai antes do ledger e some 1 `show`): a T7 não pergunta nada a mais ao git.
+  // entrega publicada sai antes do ledger e some 1 `show`), sem a pergunta repetida: o `rev-parse --git-common-dir` sai 1 vez por processo, e não 4 (T13). Nada a mais se pergunta ao git.
   const FOREACH = '--no-replace-objects for-each-ref --format=%(refname) %(objectname) refs/remotes/origin/HEAD';
   const SHOW = 'show refs/remotes/origin/HEAD:harness.config.json';
   const COMUM = 'rev-parse --git-common-dir';
-  const CHAMADAS_CONTINUAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
-  const CHAMADAS_DESPACHAR_2_9_0 = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, COMUM, FOREACH, COMUM, COMUM, FOREACH];
+  const CHAMADAS_CONTINUAR = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, FOREACH, FOREACH];
+  const CHAMADAS_DESPACHAR = ['symbolic-ref --short HEAD', FOREACH, SHOW, COMUM, SHOW, FOREACH, FOREACH];
 
-  test('stop-chamadas-de-git: `continuar` faz as mesmas chamadas de git da 2.9.0, com a worktree achada ou não', () => {
+  test('stop-chamadas-de-git: `continuar` faz as chamadas de git da 2.9.0 sem repetir o rev-parse, com a worktree achada ou não', () => {
     const achada = emVoo();
     worktree(achada, '.harness/worktrees/T1', 'wt/GM-10-T1');
     const ausente = emVoo();
@@ -776,16 +776,16 @@ describe('stop: a pasta que existe e o git parado', () => {
       const reg = novoRegistro();
       bloqueia(stop(raiz, { path: `${gitFalso({ registro: reg })}:${process.env.PATH}` }));
       // a worktree à mão faz o `git worktree add` antes do registro: o registro só tem o que o Stop pediu
-      assert.deepEqual(lerRegistro(reg), CHAMADAS_CONTINUAR_2_9_0);
+      assert.deepEqual(lerRegistro(reg), CHAMADAS_CONTINUAR);
     }
   });
 
-  test('stop-chamadas-de-git: `despachar` faz as mesmas chamadas de git da 2.9.0', () => {
+  test('stop-chamadas-de-git: `despachar` faz as chamadas de git da 2.9.0 sem repetir o rev-parse', () => {
     const raiz = repo('wt/GM-10-8', 'lce-desp-');
     arq(raiz, '.harness/entregas/GM-10/plano.json', JSON.stringify(PLANO()));
     const reg = novoRegistro();
     assert.match(bloqueia(stop(raiz, { path: `${gitFalso({ registro: reg })}:${process.env.PATH}` })), /despache T1 \(implementador\)/);
-    assert.deepEqual(lerRegistro(reg), CHAMADAS_DESPACHAR_2_9_0);
+    assert.deepEqual(lerRegistro(reg), CHAMADAS_DESPACHAR);
   });
 
   // `ondeEstaATask` (por arquivo) e `acharWorktree` (da T2, pelo `git worktree list`) escolhem a mesma pasta nas mesmas cenas.
