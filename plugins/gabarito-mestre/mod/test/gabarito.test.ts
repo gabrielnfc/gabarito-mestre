@@ -5377,14 +5377,14 @@ test('teto-com-vivos-nega-agent: contexto ≥ X, fronteira aberta, 2 vivos ⇒ A
   expect((await dois.agent('gabarito-implementador')).deny).toMatch(/pouso/)
 })
 
-test('reproduz-incidente: pousar manual, sem /clear, contexto 61 % ⇒ nada despacha; o mod pousa sozinho (tentativa 2) e a sessão nova, abaixo de X, despacha', async ($, on) => {
+test('reproduz-incidente: pousar manual, sem /clear, contexto 61 % ⇒ nada despacha; o mod pousa sozinho (tentativa 1: o pedido do CLI não conta) e a sessão nova, abaixo de X, despacha', async ($, on) => {
   const m = mundo($, on, { eventos: INCIDENTE(), percent: 61, agora: BASE })
   await m.inicio()
   expect((await m.agent('gabarito-implementador')).deny).toMatch(/pouso/) // antes da T53 o Agent passava aqui: 8 agentes acima do teto
   await m.turno(); await m.clock.settle() // 0 vivos, o pouso manual é de 10 min atrás: o mod não espera o dono
   expect(m.est.clears).toBe(1)
-  expect(tentativas(m)).toEqual([2])
-  expect(m.tipos().filter((t) => t === 'sessao.pouso')).toHaveLength(0) // a repetição não é um pouso novo
+  expect(tentativas(m)).toEqual([]) // GM-38 T11 (#241): nenhum /clear foi tentado antes deste
+  expect(m.tipos().filter((t) => t === 'sessao.pouso')).toHaveLength(1) // o pouso do mod, o primeiro de verdade
   expect(m.est.submits).toHaveLength(1)
   await libera(m) // a sessão nova mede 5 < X
 })
@@ -5419,8 +5419,29 @@ test('clear-falho-repete: /clear que deixa 60 % = a sessão nova pousa a si mesm
   expect(parou(m)).toHaveLength(0)
 })
 
-test('sem-turno-a-vigia-repete: o pouso manual é recente, nenhum turno vem; a vigia espera os 60 s e repete', async ($, on) => {
-  const m = mundo($, on, { eventos: INCIDENTE(20_000), percent: 61, agora: BASE })
+// GM-38 T11 (#241): as regras inteiras (guardas do teto, vigia, turno aberto, 3 tentativas) estão em gates/test/pouso.test.ts, sobre o mesmo mod; aqui, as 2 causas no kit do motor
+test('issue-241-c1: pouso do CLI de 1 s atrás, acima do limite e 0 agentes => o /clear sai no fim do turno, sem os 60 s', async ($, on) => {
+  const m = mundo($, on, { eventos: INCIDENTE(1000), percent: 61, agora: BASE })
+  await m.inicio()
+  await m.turno(); await m.clock.settle()
+  expect(m.est.clears).toBe(1)
+  expect(tentativas(m)).toEqual([])
+  expect(parou(m)).toHaveLength(0)
+})
+for (const [quem, origin, clears, paradas] of [['da-sombra', LIBERA, 1, 0], ['do-dono', undefined, 0, 1]] as [string, Record<string, unknown> | undefined, number, number][]) {
+  test(`issue-241-c3-teto-${quem}: task no teto e pouso já pedido => ${clears} /clear e ${paradas} loop.parar`, async ($, on) => {
+    const m = mundo($, on, { plano_json: SO_A, eventos: [...NO_TETO, EV(7, 'sessao.pouso', { percent: null, x: 50, via: 'dono' })], ...(origin === undefined ? {} : { origin }) })
+    fecharEm(m, SO_A)
+    await m.inicio()
+    await m.turno(); await m.clock.settle()
+    expect(m.est.clears).toBe(clears)
+    expect(parou(m)).toHaveLength(paradas)
+  })
+}
+
+test('sem-turno-a-vigia-repete: o pouso do mod é recente, nenhum turno vem; a vigia espera os 60 s e repete', async ($, on) => {
+  const doMod = INCIDENTE(20_000).map((e) => (e.tipo === 'sessao.pouso' ? { ...e, dados: { percent: 61, x: 50 } } : e)) // GM-38 T11: o pedido do CLI não espera mais; a espera é a do pouso do mod
+  const m = mundo($, on, { eventos: doMod, percent: 61, agora: BASE })
   await m.inicio()
   await m.turno(); await m.clock.settle() // pouso de 20 s atrás: espera
   expect(m.est.clears).toBe(0)
