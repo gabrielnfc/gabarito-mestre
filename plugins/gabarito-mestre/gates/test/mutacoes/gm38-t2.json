@@ -1,0 +1,178 @@
+[
+ {
+  "nome": "T2a_nao_desconta_o_vao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (v.ate - v.de > VAO_DO_DIARIO_MS) vaos.push(v);",
+  "para": "if (v.ate - v.de > Infinity) vaos.push(v);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-1 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2b_desconta_so_na_task_e_nao_na_mediana",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "tempoDaTask(evs, id, vaos)",
+  "para": "tempoDaTask(evs, id, [])",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-4 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2c_60_min_exatos_descontam",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "if (v.ate - v.de > VAO_DO_DIARIO_MS) vaos.push(v);",
+  "para": "if (v.ate - v.de >= VAO_DO_DIARIO_MS) vaos.push(v);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-5 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2d_desconta_o_vao_inteiro_e_nao_so_a_parte_de_dentro",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "resto - Math.max(0, Math.min(ate, v.ate) - Math.max(de, v.de))",
+  "para": "resto - (Math.min(ate, v.ate) > Math.max(de, v.de) ? v.ate - v.de : 0)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-7 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2e_desconta_a_espera_declarada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vaos: Trecho[] = [];",
+  "para": "const vaos: Trecho[] = evs.filter((e) => e.tipo === 'espera.declarada').map((e) => ({ de: Date.parse(e.ts), ate: Date.parse(String(e.dados?.ate)) }));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-8 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2f_desconta_a_espera_so_da_propria_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const tempo = tempoDaTask(evs, task, vaos);",
+  "para": "const tempo = tempoDaTask(evs, task, [...vaos, ...evs.filter((e) => e.tipo === 'espera.declarada' && e.dados?.task === task).map((e) => ({ de: Date.parse(e.ts), ate: Date.parse(String(e.dados?.ate)) }))]);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-9 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2g_desconta_a_pausa_do_loop",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vaos: Trecho[] = [];",
+  "para": "const vaos: Trecho[] = evs.flatMap((e, k) => (e.tipo === 'loop.pausa' && e.dados?.estado === 'pausado' ? [{ de: Date.parse(e.ts), ate: Date.parse((evs.slice(k).find((x) => x.tipo === 'loop.pausa' && x.dados?.estado === 'retomado') ?? evs[evs.length - 1]).ts) }] : []));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-10 .*loop.pausa\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2h_desconta_a_pausa_declarada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vaos: Trecho[] = [];",
+  "para": "const vaos: Trecho[] = evs.flatMap((e, k) => (e.tipo === 'pausa.declarada' && e.dados?.estado === 'pausado' ? [{ de: Date.parse(e.ts), ate: Date.parse((evs.slice(k).find((x) => x.tipo === 'pausa.declarada' && x.dados?.estado === 'retomado') ?? evs[evs.length - 1]).ts) }] : []));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-10 .*pausa.declarada\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2i_desconta_so_na_mediana_e_nao_na_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const tempo = tempoDaTask(evs, task, vaos);",
+  "para": "const tempo = tempoDaTask(evs, task, []);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-1 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2j_so_evento_de_task_fecha_o_vao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vaos = vaosDoDiario(evs);",
+  "para": "const vaos = vaosDoDiario(evs.filter((e) => TIPOS_DE_TASK.includes(e.tipo)));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-qualquer-evento\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2k_so_evento_da_mesma_task_fecha_o_vao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vaos = vaosDoDiario(evs);",
+  "para": "const vaos = vaosDoDiario(evs.filter((e) => e.dados?.task === undefined || e.dados.task === task));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-qualquer-evento\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2l_so_evento_da_mesma_sessao_fecha_o_vao",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "for (let i = 1; i < evs.length; i++) {\n    const v = { de:",
+  "para": "for (let i = 1; i < evs.length; i++) {\n    if (evs[i - 1].sessao !== evs[i].sessao) evs = evs.filter((e) => e.sessao === evs[0].sessao);\n    if (i >= evs.length) break;\n    const v = { de:",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-qualquer-evento\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2m_vao_fora_da_passada_entra_na_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "resto - Math.max(0, Math.min(ate, v.ate) - Math.max(de, v.de))",
+  "para": "resto - (Math.min(ate, v.ate) - Math.max(de, v.de))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-soma-os-vaos\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2n_so_o_primeiro_vao_da_passada_sai",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const d = vaos.reduce(",
+  "para": "const d = vaos.filter((v) => v.ate > de).slice(0, 1).reduce(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-soma-os-vaos\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2o_sobreposicao_descontada_2_vezes",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "v.de = Math.max(v.de, coberto);",
+  "para": "v.de = Math.max(v.de, -Infinity);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-vaos-sobrepostos\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2p_vaos_sem_ordenar_pelo_inicio",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "vaos.sort((a, b) => a.de - b.de);",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-vaos-sobrepostos\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2q_vao_contido_encolhe_o_coberto",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "coberto = Math.max(coberto, v.ate);",
+  "para": "coberto = v.ate;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-vaos-sobrepostos\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2r_limite_de_61_min",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const VAO_DO_DIARIO_MS = 60 * 60_000;",
+  "para": "const VAO_DO_DIARIO_MS = 61 * 60_000;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-6 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2s_corte_do_inicio_da_passada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "Math.max(de, v.de))",
+  "para": "v.de)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-7 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2t_corte_do_fim_da_passada",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "Math.min(ate, v.ate) - Math.max(de, v.de)",
+  "para": "v.ate - Math.max(de, v.de)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"T2-7 \" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2u_integrada_com_liquido_0_faz_mediana",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": ".filter((x) => x.v > 0);\n  const comTokens",
+  "para": ".filter((x) => x.v >= 0);\n  const comTokens",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-integrada-toda-coberta\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T2v_vaos_na_ordem_da_lista_e_nao_do_diario",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "const vaos = vaosDoDiario(evs);",
+  "para": "const vaos = vaosDoDiario(eventos);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"liquido-qualquer-evento\" test/loop-orcamento-liquido.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]
