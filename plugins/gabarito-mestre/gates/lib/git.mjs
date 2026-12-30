@@ -2,6 +2,7 @@
 import { execFileSync } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { join, dirname } from 'node:path';
+import { comPrazoGit } from './prazo-git.mjs';
 
 /** Padrões de id de PBI e tipos de commit com escopo de PBI — fonte única (cartao-sessao.DEFAULTS reutiliza). */
 export const PADROES = {
@@ -9,9 +10,9 @@ export const PADROES = {
   tiposComEscopoDePbi: ['feat', 'fix', 'enabler', 'debt', 'spike', 'task', 'perf', 'refactor'],
 };
 
-/** `git <args>` em `cwd`, saída com trim; lança em erro. stderr descartado. */
+/** `git <args>` em `cwd`, saída com trim; lança em erro. stderr descartado. Prazo: só o do orçamento do processo (lib/prazo-git.mjs), se alguém o definiu. */
 export function git(args, cwd) {
-  return execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] }).trim();
+  return comPrazoGit((prazo) => execFileSync('git', args, { cwd, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], ...prazo }), { soOrcamento: true }).trim();
 }
 
 /** toplevel do git → `cwd` quando não é repo (ou git ausente). */

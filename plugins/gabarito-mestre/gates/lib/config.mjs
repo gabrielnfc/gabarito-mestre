@@ -1,9 +1,10 @@
 /** Leitura de JSON e de harness.config.json. Zero dependência. */
-import { readFileSync, writeFileSync, existsSync, mkdirSync, renameSync, unlinkSync, lstatSync, accessSync, constants as fsConstants } from 'node:fs';
+import { readFileSync, writeFileSync, existsSync, mkdirSync, realpathSync, renameSync, unlinkSync, lstatSync, accessSync, constants as fsConstants } from 'node:fs';
 import { join, dirname, basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { PADROES } from './git.mjs';
+import { comPrazoGit, PRAZO_GIT } from './prazo-git.mjs';
 
 /** null = ausente · undefined = JSON inválido/ilegível · {} = arquivo vazio (quem chama decide o que fazer com cada um). */
 export function lerJson(caminho) {
@@ -46,16 +47,17 @@ const GIT_ENV_PROIBIDO = [
   'GIT_NAMESPACE',
 ];
 
-/** `git --no-replace-objects <args>` (ignora `refs/replace`), ambiente sem redirecionamento; lança em erro. */
-function gitSeguro(args, cwd) {
+/** `git --no-replace-objects <args>` (ignora `refs/replace`), ambiente sem redirecionamento, com o prazo por chamada e o orçamento de lib/prazo-git.mjs; lança em erro (`code` `PRAZO_GIT` se o tempo acabou). */
+export function gitSeguro(args, cwd) {
   const env = { ...process.env };
   for (const k of GIT_ENV_PROIBIDO) delete env[k];
-  return execFileSync('git', ['--no-replace-objects', ...args], {
+  return comPrazoGit((prazo) => execFileSync('git', ['--no-replace-objects', ...args], {
     cwd,
     env,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
-  });
+    ...prazo,
+  }));
 }
 
 /** Cópia de `v` sem nenhuma chave `permitidos` em qualquer aninhamento (fonte local não concede permissão). */
@@ -96,7 +98,7 @@ export const MOTIVO_ORIGIN_CONFIG_NAO_LIDA = 'git não leu harness.config.json d
  * própria. Nunca lança. `raw` é o que o JSON for (objeto ou array): quem chama decide o que aceita.
  * GM-27 T6: git que falha ou trava tem motivo próprio (`MOTIVO_ORIGIN_*_NAO_LID*`), separado de ref ausente, de arquivo ausente na ref e de JSON inválido;
  * `invalida` segue `false` nesse caso. */
-function lerRawOrigin(raiz) {
+function lerOriginDoGit(raiz) {
   // raiz que não é caminho: nunca cai no cwd do processo (o repo de quem roda não é o repo consultado)
   if (typeof raiz !== 'string') return { raw: null, invalida: false, motivo: 'sem refs/remotes/origin/HEAD' };
   let sha;
@@ -113,7 +115,8 @@ function lerRawOrigin(raiz) {
   let blob;
   try {
     blob = gitSeguro(['show', `${sha}:harness.config.json`], raiz);
-  } catch {
+  } catch (e) {
+    if (e?.code === PRAZO_GIT) return { raw: null, invalida: false, motivo: MOTIVO_ORIGIN_CONFIG_NAO_LIDA }; // sem resposta: não se gasta outro prazo na listagem
     // só depois da falha do show: separa arquivo ausente (listagem sem o nome; nada lê o texto de erro do git) de leitura que falhou. No sucesso: 2 chamadas, como na base.
     try {
       const nomes = gitSeguro(['ls-tree', '-z', '--name-only', sha, '--', 'harness.config.json'], raiz).split('\0');
@@ -131,6 +134,28 @@ function lerRawOrigin(raiz) {
   } catch {
     return { raw: null, invalida: true, motivo: 'harness.config.json de origin/HEAD inválido (JSON ilegível)' };
   }
+}
+
+const origens = new Map(); // realpath(raiz) → retorno de `lerOriginDoGit`, só quando o git respondeu (config presente, ausente ou inválido)
+const chaveDaRaiz = (raiz) => { try { return realpathSync(raiz); } catch { return raiz; } };
+
+/**
+ * GM-38 T6 (REQ-GIT-1): `lerOriginDoGit` 1 vez por processo e raiz. Leitura que o git não fez (falhou ou estourou o prazo) não fica guardada: a próxima pergunta
+ * tenta de novo. Sai sempre uma cópia: quem recebe pode mudar o objeto. `esquecerConfigOrigin` (por `esquecerWorktrees`) apaga o guardado.
+ */
+function lerRawOrigin(raiz) {
+  if (typeof raiz !== 'string' || raiz === '') return lerOriginDoGit(raiz); // o realpath de '' é o cwd, que não é a raiz consultada
+  const chave = chaveDaRaiz(raiz);
+  const guardado = origens.get(chave);
+  if (guardado !== undefined) return structuredClone(guardado);
+  const lido = lerOriginDoGit(raiz);
+  if (lido.motivo !== MOTIVO_ORIGIN_REFS_NAO_LIDAS && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(chave, structuredClone(lido));
+  return lido;
+}
+
+/** Esquece o config de origin/HEAD lido (de uma raiz, ou de todas). */
+export function esquecerConfigOrigin(raiz) {
+  if (raiz === undefined) origens.clear(); else origens.delete(chaveDaRaiz(raiz));
 }
 
 /**
@@ -172,11 +197,16 @@ export function lerConfigOrigin(raiz) {
  * r4.1): a entrega e o doctor leem a base da entrega por aqui, ambos entregues a `resolverBaseEntrega`; nenhuma das duas camadas tem cópia.
  */
 export function lerConfigHead(cwd) {
+  return lerHead(cwd).cfg;
+}
+
+/** O de `lerConfigHead`, com `vencido`: o git não respondeu a tempo, e `cfg: null` não quer dizer que falta o arquivo. */
+function lerHead(cwd) {
   try {
     const raw = JSON.parse(gitSeguro(['show', 'HEAD:harness.config.json'], cwd));
-    return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null;
-  } catch {
-    return null;
+    return { cfg: raw && typeof raw === 'object' && !Array.isArray(raw) ? raw : null, vencido: false };
+  } catch (e) {
+    return { cfg: null, vencido: e?.code === PRAZO_GIT };
   }
 }
 
@@ -184,6 +214,7 @@ export function lerConfigHead(cwd) {
  * A regra da base da entrega, num lugar só (GM-16 T5, r2): a entrega e o doctor chamam esta função, nenhuma tem cópia. Lê origin/HEAD e o HEAD,
  * valida `entrega` e resolve a base por `entrega` (`{ lerConfigEntrega, resolverBaseEntrega }` de dist/entrega.js, passadas por quem importa o dist).
  * `avisos`: config de origin inválida (com o motivo), os `erros` de `entrega` e o aviso do resolvedor, nessa ordem. Nunca lança por config ruim.
+ * Git que não leu o HEAD a tempo tem aviso próprio, no lugar do aviso do resolvedor, que diria "HEAD sem entrega.base" sem ter lido.
  */
 export function lerBaseDaEntrega(raiz, entrega) {
   const origin = lerConfigOrigin(raiz);
@@ -192,8 +223,10 @@ export function lerBaseDaEntrega(raiz, entrega) {
   if (origin.invalida) avisos.push(`config de origin inválida: ${origin.motivo}`);
   avisos.push(...config.erros);
   const origemDeclarou = origin.cfg?.entrega?.base !== undefined;
-  const resolvida = entrega.resolverBaseEntrega(config, origemDeclarou, lerConfigHead(raiz));
-  if (resolvida.aviso !== undefined) avisos.push(resolvida.aviso);
+  const head = lerHead(raiz);
+  const resolvida = entrega.resolverBaseEntrega(config, origemDeclarou, head.cfg);
+  if (head.vencido) avisos.push('o git não leu harness.config.json do HEAD a tempo: a base não foi conferida com ele');
+  else if (resolvida.aviso !== undefined) avisos.push(resolvida.aviso);
   return { origin, config, resolvida, avisos };
 }
 

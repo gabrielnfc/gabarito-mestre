@@ -85,6 +85,7 @@ import { ehEntrypoint } from '../lib/cli.mjs';
 import { idPadraoDe, lerBaseDaEntrega, lerConfigOrigin, resolverModelo } from '../lib/config.mjs';
 import { acharWorktree, caminhoDaWorktree, checkoutParaEscrever, checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees as esquecerLista, provarCheckout, worktreesDe } from '../lib/base-entrega.mjs';
 import { PADROES } from '../lib/git.mjs';
+import { comPrazoGit } from '../lib/prazo-git.mjs';
 import { rapidosDaConfig, rodarRapidos, tetosDoAmbiente } from '../lib/rapidos.mjs';
 import { aprendizadosVigentes, paraDestino } from '../dist/aprendizado.js';
 import * as diario from '../dist/diario.js';
@@ -185,7 +186,7 @@ function git(cwd, ...args) { return gitComEntrada(cwd, undefined, ...args); }
 
 function gitComEntrada(cwd, input, ...args) {
   try {
-    return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: ambienteGit(), maxBuffer: 64 * 1024 * 1024 }).trim();
+    return comPrazoGit((prazo) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', input, stdio: [input === undefined ? 'ignore' : 'pipe', 'pipe', 'pipe'], env: ambienteGit(), maxBuffer: 64 * 1024 * 1024, ...prazo }), { soOrcamento: true }).trim();
   } catch (e) {
     const texto = String(e.stderr ?? '').trim() || String(e.stdout ?? '').trim() || e.message;
     const erro = new Error(texto.split('\n').filter(Boolean).slice(-3).join(' / '));
@@ -207,7 +208,7 @@ const CAUSA_DO_GIT_MAX = 240;
 function gitDisseNaoERepositorio(cwd, e) {
   if (GIT_NAO_E_REPOSITORIO.test(e.saida ?? '')) return true;
   try {
-    execFileSync('git', ['-C', cwd, 'rev-parse', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...ambienteGit(), LC_ALL: 'C', LANGUAGE: 'C' } });
+    comPrazoGit((prazo) => execFileSync('git', ['-C', cwd, 'rev-parse', '--git-dir'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: { ...ambienteGit(), LC_ALL: 'C', LANGUAGE: 'C' }, ...prazo }), { soOrcamento: true });
     return false;
   } catch (e2) {
     return GIT_NAO_E_REPOSITORIO.test(String(e2.stderr ?? ''));
@@ -1783,10 +1784,12 @@ function desvioCitaSha(c, eventos, task, sha) {
   });
 }
 
-/** `git merge-base --is-ancestor`: o código de saída (0 é ancestral, 1 não é), `null` se o git nem rodou ou morreu por sinal. */
+/** `git merge-base --is-ancestor`: o código de saída (0 é ancestral, 1 não é), `null` se o git nem rodou, morreu por sinal ou estourou o orçamento do processo. */
 function ehAncestral(cwd, ancestral, descendente) {
-  const r = spawnSync('git', ['-C', cwd, 'merge-base', '--is-ancestor', ancestral, descendente], { stdio: 'ignore', env: ambienteGit() });
-  return r.error ? null : r.status;
+  try {
+    const r = comPrazoGit((prazo) => spawnSync('git', ['-C', cwd, 'merge-base', '--is-ancestor', ancestral, descendente], { stdio: 'ignore', env: ambienteGit(), ...prazo }), { soOrcamento: true });
+    return r.error ? null : r.status;
+  } catch { return null; }
 }
 
 /**
