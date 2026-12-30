@@ -65,6 +65,46 @@ after(() => {
   }
 });
 
+/** Onde o `abrir` cria a worktree da task. */
+export const PASTA_DO_ABRIR = (dir, entrega, t) => join(dir, '.harness', 'worktrees', entrega, t);
+/** A entrega do checkout, pela branch (lida do HEAD, sem git): `enabler/GM-11-x` ⇒ GM-11; sem id na branch, GM-10 (a pasta de entregas do ambiente). */
+export const entregaDoCheckout = (dir) => {
+  try { return /(?:^|\/)([A-Z]+-\d+)(?:-|$)/.exec(readFileSync(join(dir, '.git', 'HEAD'), 'utf8').trim().replace(/^ref: refs\/heads\//, ''))?.[1] ?? 'GM-10'; } catch { return 'GM-10'; }
+};
+/** A worktree no disco: `<entrega>/<task>` se existe, senão `<task>`; sem nenhuma, onde o `abrir` cria. */
+export const acharWt = (dir, entrega, t) => [join(dir, '.harness', 'worktrees', entrega, t), join(dir, '.harness', 'worktrees', t)].find((p) => existsSync(p)) ?? PASTA_DO_ABRIR(dir, entrega, t);
+
+/**
+ * O que há sob `.harness/worktrees`, nos dois caminhos: `<task>` e `<entrega>/<task>`. Pasta com `.git` é worktree; a pasta de nome de entrega
+ * (GM-10) só conta pelos filhos, e vazia não conta; qualquer outra pasta (resto no caminho antigo) conta pelo nome.
+ */
+export const wtsNoDisco = (dir) => {
+  const raiz = join(dir, '.harness', 'worktrees');
+  if (!existsSync(raiz)) return [];
+  const achadas = [];
+  for (const n of readdirSync(raiz)) {
+    if (/^[A-Z]+-\d+$/.test(n) && !existsSync(join(raiz, n, '.git'))) {
+      for (const f of readdirSync(join(raiz, n))) achadas.push(`${n}/${f}`);
+    } else achadas.push(n);
+  }
+  return achadas.sort();
+};
+
+/**
+ * Depois do `abrir`: leva a worktree da task para o caminho antigo `.harness/worktrees/<task>` se o `abrir` a criou no da entrega (git worktree move).
+ * Para a cena que um CLI de tag antiga lê: ele só conhece o caminho antigo, seja qual for o do `abrir` de hoje.
+ */
+export const paraAntiga = (amb, t) => {
+  const novo = join(amb.dir, '.harness', 'worktrees', entregaDoCheckout(amb.dir), t);
+  const antigo = join(amb.dir, '.harness', 'worktrees', t);
+  if (existsSync(novo)) {
+    mkdirSync(dirname(antigo), { recursive: true });
+    g(amb.dir, 'worktree', 'move', novo, antigo);
+  }
+  assert.equal(existsSync(antigo), true, `a worktree de ${t} está no caminho antigo`);
+  assert.equal(existsSync(novo), false, `a worktree de ${t} saiu do caminho da entrega`);
+};
+
 export const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] });
 export const gOk = (dir, ...a) => spawnSync('git', ['-C', dir, ...a], { encoding: 'utf8' });
 
@@ -122,7 +162,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
   let seq = 0;
   const amb = {
     dir, entregas, env, tmpSistema, gitLog, psqlLog, estado, psql: join(psqlDir, 'psql'),
-    wt: (t) => join(dir, '.harness', 'worktrees', t),
+    wt: (t) => acharWt(dir, entregaDoCheckout(dir), t),
     cli(args, { cwd = dir, extra = {} } = {}) {
       const r = spawnSync(process.execPath, [SCRIPT, ...args], { cwd, encoding: 'utf8', env: { ...env, ...extra } });
       let j = null;
@@ -147,7 +187,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
       amb.fechar();
     },
     commitNaWt(t, arquivo, conteudo = 'x\n', msg = 'feat(GM-10): trabalho') {
-      const w = join(dir, '.harness', 'worktrees', t);
+      const w = acharWt(dir, entregaDoCheckout(dir), t);
       mkdirSync(dirname(join(w, arquivo)), { recursive: true });
       writeFileSync(join(w, arquivo), conteudo);
       g(w, 'add', arquivo);
@@ -184,7 +224,7 @@ export function ambiente({ branch = 'enabler/GM-10-loop', config = CONFIG_PADRAO
 /** Nome da pasta do TMPDIR da task: sha256 do caminho da worktree, 16 hex, no tmpdir do sistema (o contrato de D2). */
 export const tmpDaTask = (amb, t) => join(amb.tmpSistema, `gabarito-${createHash('sha256').update(amb.wt(t)).digest('hex').slice(0, 16)}`);
 
-export const semEfeito = (amb) => ({ branches: amb.branches().join(','), topo: amb.topo(), eventos: amb.eventos().length, wts: existsSync(join(amb.dir, '.harness', 'worktrees')) ? readdirSync(join(amb.dir, '.harness', 'worktrees')).join(',') : '' });
+export const semEfeito = (amb) => ({ branches: amb.branches().join(','), topo: amb.topo(), eventos: amb.eventos().length, wts: wtsNoDisco(amb.dir).join(',') });
 
 export const H = (c) => c.repeat(64);
 export const PLANO_REQ = {

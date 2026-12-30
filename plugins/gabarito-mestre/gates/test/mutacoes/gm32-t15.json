@@ -34,7 +34,7 @@
  {
   "nome": "T15e_aceita_outra_task",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "await conferirOutraTask(deps, c.raiz, task);",
+  "de": "await conferirOutraTask(deps, c.raiz, c.entrega, task);",
   "para": "/* sem conferir a worktree */",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-de-outra-task-recusa test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -50,8 +50,8 @@
  {
   "nome": "T15g_grava_sem_resolver_o_link",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "const destino = resolverCaminho(Falha, raizReal, noEscopo ? wt : c.raiz, norm);",
-  "para": "const destino = join(noEscopo ? wt : c.raiz, norm);",
+  "de": "const destino = resolverCaminho(Falha, raizReal, noEscopo ? achada.caminho : checkout, norm);",
+  "para": "const destino = join(noEscopo ? achada.caminho : checkout, norm);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-link-para-fora-recusa test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -66,7 +66,7 @@
  {
   "nome": "T15i_mutar_banco_sem_restauro_passa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "conferirLista(deps, c.raiz, t, escopoDe(plano, eventos, c.raiz, task), cfg, itens, 'aplicado');",
+  "de": "conferirLista(deps, checkout, t, escopoDe(plano, eventos, checkout, task), cfg, itens, 'aplicado');",
   "para": "/* sem conferir */",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-banco-sem-restauro-recusa test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -74,7 +74,7 @@
  {
   "nome": "T15j_mutacoes_banco_sem_restauro_passa",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "conferirLista(deps, c.raiz, t, escopoDe(plano, eventos, c.raiz, task), cfg, nova, 'gravado');",
+  "de": "conferirLista(deps, checkout, t, escopoDe(plano, eventos, checkout, task), cfg, nova, 'gravado');",
   "para": "/* sem conferir */",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-banco-sem-restauro-recusa test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -90,7 +90,7 @@
  {
   "nome": "T15l_sem_copiar_o_ambiente",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "if (existsSync(wt)) await copiarAmbiente(deps, wt, esp);",
+  "de": "if (achada.estado === 'achada') await copiarAmbiente(deps, achada.caminho, esp);",
   "para": "/* sem ambiente */",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-com-node-modules-da-worktree test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -266,16 +266,16 @@
  {
   "nome": "T15ae_grava_sempre_na_worktree",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "resolverCaminho(Falha, raizReal, noEscopo ? wt : c.raiz, norm)",
-  "para": "resolverCaminho(Falha, raizReal, wt, norm)",
+  "de": "resolverCaminho(Falha, raizReal, noEscopo ? achada.caminho : checkout, norm)",
+  "para": "resolverCaminho(Falha, raizReal, achada.caminho ?? join(raizReal, '.harness', 'worktrees', task), norm)",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-fora-do-escopo-grava-na-raiz test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T15af_sem_worktree_segue",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
-  "de": "if (noEscopo && !existsSync(wt)) throw",
-  "para": "if (false) throw",
+  "de": "if (noEscopo && achada.estado !== 'achada') {",
+  "para": "if (false) {",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-worktree-ausente-recusa test/loop-mutacoes.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

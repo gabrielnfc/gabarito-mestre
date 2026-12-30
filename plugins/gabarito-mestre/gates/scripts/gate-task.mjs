@@ -31,7 +31,7 @@ import { ehEntrypoint } from '../lib/cli.mjs';
 import { normalizarSuites } from '../lib/suites.mjs';
 import { abrirCache, fotoDosIgnorados, guardar, procurar } from '../lib/cache-suite.mjs';
 import {
-  PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
+  PRAZO_RESTAURO_S, RECURSO_RE, abrirMarca, apontaLimpar, emUsoPor, euMesmo, impressao, normalizarRestaurar, pastaDasMarcas, prepararRecurso, projetoDe, resolverRecurso, retirarMarca, rodarRestauro, trocarMarca,
 } from '../lib/restauro.mjs';
 import { createHash } from 'node:crypto';
 
@@ -70,11 +70,13 @@ try {
 
 // Leitor estrito do diário (dist/diario.js). Ausente ⇒ `desviosDaTask` avisa; o resto do gate não depende dele.
 let lerEstrito = null;
+let recusaCanario = null; // o canário de segredo do diário: o trecho de falha só entra no relato por ele (GM-37 T10)
 let erroDiario = 'dist/diario.js ausente; rode node gates/scripts/build.mjs';
 try {
   const m = await import(pathToFileURL(join(dirname(fileURLToPath(import.meta.url)), '..', 'dist', 'diario.js')).href);
   if (typeof m.lerEstrito === 'function') lerEstrito = m.lerEstrito;
   else erroDiario = 'dist/diario.js sem lerEstrito; rode node gates/scripts/build.mjs';
+  if (typeof m.recusaCanario === 'function') recusaCanario = m.recusaCanario;
 } catch { /* fica o motivo acima */ }
 
 /**
@@ -156,6 +158,197 @@ export function falhas(out) {
   }
   const c = contagem(out);
   return { nomes: [...nomes], declaradas: c.fail, node: c.node };
+}
+
+/**
+ * GM-37 T10: a leitura para EXIBIR (os trechos da mensagem e a contagem da linha do resumo). Só alimenta `detalheDaFalha`; o veredito e o rc saem de
+ * `falhas`, `contagem` e `somar`, que seguem como na 2.9.0. Aqui a seção é só `✖ failing tests:` na coluna 0 e linha inteira, um nome que começa por
+ * "tests" ou "suites" é um nome como outro, e o resumo do node só vale na coluna 0 (a mensagem indentada de um teste pode conter o mesmo texto).
+ */
+export function falhasParaExibir(out) {
+  const linhas = out.split('\n');
+  const sec = linhas.findIndex((l) => /^✖ failing tests:\s*$/.test(l));
+  let declaradas = 0;
+  for (const m of out.matchAll(/^(?:ℹ|#) fail (\d+)/gm)) declaradas += Number(m[1]);
+  return { declaradas, trechos: trechosDeFalha(linhas, sec) };
+}
+
+/** O título da seção do node (`✖ failing tests:`) não é nome de teste; um teste cujo nome COMEÇA por "tests" ou "suites" é um nome como outro qualquer. */
+const CABECALHO_SECAO = /^failing tests:?$/i;
+const NOME_FALHA = /^\s*(?:✖|not ok \d+ - )\s*(.+?)(?:\s+\(\d|$)/;
+/**
+ * O todo que cai no spec leva `# <motivo>` DEPOIS da duração, no fim da linha: `⚠` no Node 24 (não é lido como falha) e `✖` no 22. O texto não separa
+ * com certeza esse todo de uma falha cancelada cujo nome imita isso (`✖ cota (3ms) # x`), então no `✖` ele é DUVIDOSO: aparece depois das falhas certas,
+ * marcado, e só ocupa vaga do teto que sobrar. Sem duração (`✖ caso # 2`) é falha certa. Um `# TODO` antes da duração é parte do nome.
+ */
+const TODO_NO_FIM = /\(\d[\d.]*ms\) # (?!.*\(\d[\d.]*ms\)).*$/;
+const nomeReal = (l) => { const m = NOME_FALHA.exec(l); return m && !CABECALHO_SECAO.test(m[1]) ? m[1].trim() : null; };
+const ULTIMAS_ANTES = 40;
+const SO_TEST_FAILED = /^\s*(?:error: )?'test failed'$/;
+
+/**
+ * Arquivo que quebra ao carregar (import que falha, process.exit): o node só diz `'test failed'` no trecho e imprime a causa ANTES da
+ * linha do arquivo na árvore. `fim` é o índice dessa linha; sobem até 40 linhas, até a linha anterior da árvore (`para` diz onde parar).
+ * `tira` tira o prefixo de cada linha (`# ` no TAP, onde o stderr vira comentário).
+ */
+function saidaAntes(linhas, fim, para, tira = (l) => l) {
+  const r = [];
+  for (let j = fim - 1; j >= 0 && r.length < ULTIMAS_ANTES && para(linhas[j]) === false; j--) r.unshift(tira(linhas[j]));
+  while (r.length && r[0].trim() === '') r.shift();
+  return r;
+}
+
+/**
+ * GM-37 T10 (REQ-GAT-6): o trecho de cada falha, na ordem da saída: `{ nome, local, linhas }`, onde `linhas` traz a mensagem da asserção.
+ * Com a seção "failing tests" do node (spec): um trecho por `test at <arquivo:linha>` (o `✖ nome` da linha seguinte é o nome). Dois `node --test`
+ * no mesmo comando dão duas seções: a árvore da 2ª corrida (`✔`, `▶`, `ℹ` ou texto solto na coluna 0) fecha o trecho aberto, e um `✖ nome` sem
+ * linha de corpo depois não vira trecho; só um `test at` abre trecho com local. Sem a seção, TAP: cada `not ok N - nome` com o bloco YAML (`---` ... `...`) logo abaixo, a posição vem de
+ * `location:`; a suíte pai (`failureType: 'subtestsFailed'`) e o `not ok N - nome # TODO` (que o node não conta em `fail`) não são falha e não viram trecho. Falha sem corpo não vira trecho. Se o corpo é só
+ * `'test failed'`, o trecho leva a saída que o arquivo imprimiu antes de cair. Nome repetido em arquivos diferentes dá um trecho para cada.
+ */
+function trechosDeFalha(linhas, sec) {
+  const trechos = [];
+  const aparar = (a) => { while (a.length && a[a.length - 1].trim() === '') a.pop(); return a; };
+  if (sec >= 0) {
+    let atual = null;
+    const fecha = () => {
+      if (atual?.nome && aparar(atual.linhas).length) {
+        if (atual.linhas.length === 1 && SO_TEST_FAILED.test(atual.linhas[0])) {
+          const i = linhas.findIndex((x, j) => j < sec && x.startsWith(`✖ ${atual.nome} (`));
+          if (i >= 0) atual.linhas.unshift(...saidaAntes(linhas, i, (x) => /^(?:✔|✖|▶|ℹ|﹣) /.test(x)));
+        }
+        trechos.push(atual);
+      }
+      atual = null;
+    };
+    for (const l of linhas.slice(sec + 1)) {
+      const loc = /^test at (.+)$/.exec(l);
+      if (loc) { fecha(); atual = { nome: null, local: loc[1].trim(), linhas: [] }; }
+      else if (/^\S/.test(l) && !/^✖ /.test(l) && atual?.nome) fecha();
+      else {
+        const nome = /^✖ /.test(l) ? nomeReal(l) : null;
+        if (nome !== null) {
+          if (atual?.nome) fecha();
+          atual ??= { nome: null, local: null, linhas: [] };
+          atual.nome = nome;
+          if (TODO_NO_FIM.test(l)) atual.duvidoso = true;
+        } else if (atual?.nome) atual.linhas.push(l);
+      }
+    }
+    fecha();
+    return trechos;
+  }
+  for (let i = 0; i < linhas.length; i++) {
+    const m = /^(\s*)not ok \d+ - /.exec(linhas[i]);
+    const nome = m && !TODO_NO_FIM.test(linhas[i]) ? nomeReal(linhas[i]) : null;
+    if (nome === null || / # TODO\b/.test(linhas[i]) || linhas[i + 1] !== `${m[1]}  ---`) continue;
+    const fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);
+    if (fim < 0) continue;
+    const corpo = linhas.slice(i + 2, fim).map((l) => l.slice(m[1].length + 2));
+    i = fim;
+    if (corpo.includes("failureType: 'subtestsFailed'")) continue;
+    const loc = corpo.map((l) => /^location: '(.*)'$/.exec(l)).find(Boolean);
+    const util = aparar(corpo.filter((l) => !/^(?:duration_ms|type|location): /.test(l)));
+    if (!util.length) continue;
+    if (corpo.some((l) => SO_TEST_FAILED.test(l))) {
+      const sub = linhas.lastIndexOf(`${m[1]}# Subtest: ${nome}`, fim);
+      if (sub >= 0) util.unshift(...saidaAntes(linhas, sub, (x) => !x.startsWith(`${m[1]}# `) || x.startsWith(`${m[1]}# Subtest: `), (x) => x.slice(m[1].length + 2)));
+    }
+    trechos.push({ nome, local: loc ? loc[1] : null, linhas: util });
+  }
+  return trechos;
+}
+
+const TETO_FALHAS = 8; const TETO_LINHAS = 30; const TETO_BYTES = 2048; const ULTIMAS_LINHAS = 40; const TETO_LINHA = 300; const TETO_NOME = 200;
+const MARGEM = '  | ';
+const OMITIDA = '[linha com possível segredo omitida]';
+const margem = (s) => (MARGEM + s).trimEnd();
+/** As duas regras da chave privada PEM, as mesmas da etapa de deploy (scripts/entrega.mjs); um teste confere a igualdade do texto. */
+const PEM_BEGIN = /-----BEGIN [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;
+const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;
+/**
+ * O bloco PEM inteiro sai trocado por `OMITIDA`, decidido sobre a saída COMPLETA (antes de qualquer corte ou recuo): do BEGIN ao END; BEGIN sem END vai até o fim;
+ * END sem BEGIN, do começo até ele. Assim um corte que perca o BEGIN não libera o corpo da chave.
+ */
+export function semPem(txt) {
+  let s = String(txt); let r = '';
+  for (;;) {
+    const b = PEM_BEGIN.exec(s); const e0 = PEM_END.exec(s);
+    if (e0 && (!b || e0.index < b.index)) { r += OMITIDA; s = s.slice(e0.index + e0[0].length); continue; }
+    if (!b) return r + s;
+    const ini = b.index + b[0].length;
+    const e = PEM_END.exec(s.slice(ini));
+    r += s.slice(0, b.index) + OMITIDA;
+    if (!e) return r;
+    s = s.slice(ini + e.index + e[0].length);
+  }
+}
+const bytesDe = (linhas) => linhas.reduce((t, l) => t + Buffer.byteLength(l) + 1, 0);
+/** A linha da FALHA (nomes e as 6 últimas linhas) também passa pelo canário e só se chama com ele carregado (sem ele a linha não leva nenhuma linha da saída): o que o trecho esconde não pode sair por aqui. */
+const semSegredo = (l) => (recusaCanario(l) === null && !PEM_END.test(l) ? l : OMITIDA);
+const pontos = (s) => { let n = 0; for (const _ of s) n++; return n; };
+/** Limpeza do relato (limpoTxt: controles, quebras e invisíveis viram espaço, sem limite aqui); a linha que o canário do diário acusa sai trocada por `OMITIDA` (o canário lê a linha toda, antes de qualquer corte). */
+const linhaLimpa = (v) => { const t = limpoTxt(v, Infinity).trimEnd(); return recusaCanario(t) === null ? t : OMITIDA; };
+/** Corte por ponto de código (nunca no meio de um caractere): o que passa de `n` sai e a linha diz de quanto (`... [cortada: mais N caractere(s)]`). */
+const cortarLinha = (t, n) => (pontos(t) <= n ? t : `${[...t.slice(0, n * 2)].slice(0, n).join('')}... [cortada: mais ${pontos(t) - n} caractere(s)]`);
+
+/**
+ * Cabe em 30 linhas e 2 KB (cabeçalho, margem e quebra contam). Passando, corta por linha inteira e a última linha diz quantas ficaram de fora;
+ * se sobra espaço, a primeira linha que não coube entra pela metade, com o marcador de quanto foi cortado. `corpo` são as linhas brutas da mensagem.
+ */
+function caber(cab, corpo) {
+  const total = 1 + corpo.length;
+  const cheias = [cab, ...corpo.slice(0, TETO_LINHAS).map((l) => margem(linhaLimpa(l)))];
+  if (total <= TETO_LINHAS && bytesDe(cheias) <= TETO_BYTES) return cheias;
+  const aviso = (n) => `${MARGEM}... cortado: mais ${n} linha(s)`;
+  let k = Math.min(TETO_LINHAS - 1, total - 1);
+  while (k > 1 && bytesDe([...cheias.slice(0, k), aviso(total - k)]) > TETO_BYTES) k--;
+  const base = cheias.slice(0, k);
+  const resto = total - k;
+  const depois = resto > 1 ? [aviso(resto - 1)] : [];
+  const texto = cheias[k].slice(MARGEM.length);
+  if (k + 1 + depois.length <= TETO_LINHAS) {
+    const n = pontos(texto);
+    const cabeca = [...texto.slice(0, TETO_BYTES * 2)];
+    for (let h = cabeca.length; h >= 1; h--) {
+      const parte = `${MARGEM}${cabeca.slice(0, h).join('')}... [cortada: mais ${n - h} caractere(s)]`;
+      if (bytesDe([...base, parte, ...depois]) <= TETO_BYTES) return [...base, parte, ...depois];
+    }
+  }
+  return [...base, aviso(resto)];
+}
+
+/**
+ * GM-37 T10 (REQ-GAT-6): as linhas que o relato leva logo abaixo da linha FALHA de uma suíte: até 8 falhas (as que não estão em `red`; se todas
+ * estão, todas), cada uma com cabeçalho (nome e arquivo:linha) e a mensagem, até 30 linhas e 2 KB, e uma linha com quantas ficaram de fora.
+ * Sem trecho nenhum (a saída morreu sem resumo, runner sem seção de falhas): as últimas 40 linhas da saída (saída vazia não dá linha nenhuma).
+ * Se o resumo declara mais falhas do que há trechos, uma linha final diz só os dois números (declaradas e com mensagem), sem afirmar a causa: o node conta no
+ * resumo o teste pai que tem subteste (`t.test` dentro do teste; `describe` não conta) e o spec parte o nome que tem quebra de linha, e as duas coisas podem vir juntas.
+ * Toda linha passa pela limpeza e pelo canário de segredo do diário; sem o canário carregado, nenhuma linha da saída entra e o relato diz por quê.
+ */
+export function detalheDaFalha(out, red = new Set()) {
+  if (recusaCanario === null) return ['  detalhe da falha omitido: o canário de segredo não carregou (dist/diario.js ausente, ilegível ou sem recusaCanario; rode node gates/scripts/build.mjs)'];
+  out = semPem(out);
+  const { trechos: todos, declaradas } = falhasParaExibir(out);
+  const novos = todos.filter((t) => !red.has(t.nome));
+  const base = novos.length ? novos : todos;
+  const mostrar = [...base.filter((t) => !t.duvidoso), ...base.filter((t) => t.duvidoso)];
+  if (!mostrar.length) {
+    const fim = String(out).trimEnd();
+    return fim === '' ? [] : fim.split('\n').slice(-ULTIMAS_LINHAS).map((l) => margem(cortarLinha(linhaLimpa(l), TETO_LINHA)));
+  }
+  const r = [];
+  for (const [i, t] of mostrar.slice(0, TETO_FALHAS).entries()) {
+    const nomeCheio = limpoTxt(t.nome, Infinity).trimEnd();
+    const localCheio = t.local ? limpoTxt(t.local, Infinity) : '';
+    const nome = cortarLinha(nomeCheio, TETO_NOME);
+    const local = t.local ? ` (${cortarLinha(localCheio, TETO_NOME)})` : '';
+    const cab = `  falha ${i + 1} de ${mostrar.length}: ${recusaCanario(`${nomeCheio} ${localCheio}`) === null ? `${nome}${local}` : OMITIDA}${t.duvidoso ? ' (pode ser todo)' : ''}`;
+    r.push(...caber(cab, t.linhas));
+  }
+  if (mostrar.length > TETO_FALHAS) r.push(`  mais ${mostrar.length - TETO_FALHAS} falha(s) não mostrada(s) (teto de ${TETO_FALHAS})`);
+  if (declaradas > todos.length) r.push(`  o resumo do runner conta ${declaradas} falha(s); ${todos.length} com mensagem acima (teste pai com subteste também conta no resumo)`);
+  return r;
 }
 
 /** Soma de `ℹ|# <chave> N` nas linhas (node --test, spec ou TAP); null se nenhuma linha. */
@@ -504,7 +697,7 @@ export async function avaliar(opts) {
     const anormal = s.rc < 0 || s.rc > 128 || Boolean(s.sinal);
     if (s.rc === 0) {
       const n = c.pass ?? c.tests;
-      if (declaradas > 0) falhar(`${s.nome} rc=0 mas a saída declara fail ${declaradas} (${seg}s)`);
+      if (declaradas > 0) { falhar(`${s.nome} rc=0 mas a saída declara fail ${declaradas} (${seg}s)`); relato.push(...detalheDaFalha(s.out, red)); }
       else if (suites[i].semContagem) {
         ok(`${s.nome} verde sem contagem de testes, marcador declarado (${seg}s)`);
         nSuites++; nSemContagem++;
@@ -518,7 +711,9 @@ export async function avaliar(opts) {
         : declaradas === null ? ' [saída sem resumo de falhas]'
           : !node && declaradas > 0 ? ` [fail ${declaradas} declarado pelo resumo; RED conhecido só vale para node/TAP]`
           : declaradas !== nomes.length ? ` [${declaradas} falha(s) declarada(s), ${nomes.length} nome(s) reconhecido(s)]` : '';
-      falhar(`${s.nome} rc=${s.rc} (${seg}s): ${novas.slice(0, 8).join(' | ') || s.out.split('\n').slice(-6).join(' / ')}${motivo}`);
+      const saida = recusaCanario === null ? '' : `: ${novas.slice(0, 8).map(semSegredo).join(' | ') || semPem(s.out).split('\n').slice(-6).map(semSegredo).join(' / ')}`;
+      falhar(`${s.nome} rc=${s.rc} (${seg}s)${saida}${motivo}`);
+      relato.push(...detalheDaFalha(s.out, red));
     }
   }
 
@@ -622,7 +817,10 @@ export async function avaliar(opts) {
       if (!verde) continue;
       let tirou = false;
       try { tirou = retirarMarca(sessao.arq, sessao.impressao); } catch { falhar(`recurso ${sessao.recurso}: restaurado, mas a marca não saiu (a pasta de estado recusou); ${apontaLimpar(sessao.recurso)}`); continue; }
-      tirou ? ok(`recurso ${sessao.recurso} restaurado e conferido`) : aviso(`recurso ${sessao.recurso} restaurado; a marca foi trocada por outro gate e fica`);
+      // só `true` é "tirou": `{ pid }` (a retirada está com outro gate vivo) é objeto e contaria como verdadeiro
+      if (tirou === true) ok(`recurso ${sessao.recurso} restaurado e conferido`);
+      else if (tirou === false) aviso(`recurso ${sessao.recurso} restaurado; a marca foi trocada por outro gate e fica`);
+      else aviso(`recurso ${sessao.recurso} restaurado; a retirada da marca ${emUsoPor(tirou.pid, sessao.recurso)}${tirou.pid > 0 ? ' e a marca fica' : ''}`);
     }
     limpo(status()).join('\n') !== limpo(posSuites).join('\n') ? falhar('mutação deixou árvore alterada') : ok('árvore restaurada após mutações');
   }

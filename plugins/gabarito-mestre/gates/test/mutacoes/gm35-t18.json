@@ -26,7 +26,7 @@
  {
   "nome": "T18d_aceita_pasta_sem_plano",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (!parcial && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return",
+  "de": "if (doAcerto !== null && doAcerto.estado !== 'ausente') return",
   "para": "if (!parcial) return",
   "teste": "node --experimental-strip-types --test --test-name-pattern=acerto-sem-plano-segue-recusado test/encerrar-acerto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -106,8 +106,8 @@
  {
   "nome": "T18n_encerrada_por_outro_pr_tambem_e_pulada",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (antes.primeira.pr === pr) { puladas.push(id);",
-  "para": "if (true) { puladas.push(id);",
+  "de": "if (antes.primeira.pr === pr) {\n        puladas.push(id);",
+  "para": "if (true) {\n        puladas.push(id);",
   "teste": "node --experimental-strip-types --test --test-name-pattern=lote-repete-sem-dano test/encerrar-acerto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
@@ -202,7 +202,7 @@
  {
   "nome": "T18z_entrega_inexistente_do_lote_nao_conferida",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (!existsSync(dir) || !statSync(dir).isDirectory()) { falhas.push",
+  "de": "if (!pasta.ok) { falhas.push",
   "para": "if (false) { falhas.push",
   "teste": "node --experimental-strip-types --test --test-name-pattern=lote-tudo-ou-nada: test/encerrar-acerto.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"

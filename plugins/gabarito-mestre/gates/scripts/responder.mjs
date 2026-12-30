@@ -44,7 +44,7 @@ import { createHash } from 'node:crypto';
 import { lstatSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerConfigOrigin } from '../lib/config.mjs';
+import { idPadraoDe as lerIdPadrao, lerConfigOrigin } from '../lib/config.mjs';
 import * as diario from '../dist/diario.js';
 import { ID_PERGUNTA_RE } from '../dist/formas.js';
 import { adiamentoValido, impressaoDoLote, loteRecomendadas, perguntasAbertas, respostaValida, sessaoAuxiliarEm } from '../dist/perguntas.js';
@@ -93,10 +93,26 @@ async function leituraDoPainel() {
  * GM-36 T7 (REQ-DNO-4): o que o responder lê de `loop.mjs`, as MESMAS funções do painel, sem cópia: a raiz do checkout DA SESSÃO (`checkoutDaSessao`, de onde o painel lê as specs), `lerSpecs`
  * (a regra de cabeçalho e de padrão de id do painel) e `carregarPlano` (o plano que a trilha vê). Import tardio, depois da posse: `loop.mjs` puxa `vaga.js`, que pode faltar;
  * o que não carrega ou não resolve vira `Falha` com a causa, nunca uma lista de specs vazia calada.
+ * GM-37 T8: a 1ª leitura do plano de cada entrega pergunta ao git em que checkout ele está; as outras da mesma resposta valem a escolha (ou a falha) guardada, sem git (`lembrar`), e todas gastam do mesmo orçamento.
  */
+let orcamentoMs; // GM-37 T8: o teto da procura do plano nesta decisão; `decidir` o põe a cada chamada (`undefined` para quem importa)
+let padrao; // GM-37 T8: `{id, ms}` do padrão de id de origin/HEAD, lido 1 vez por decisão (2 git a menos por releitura: paga a procura do plano); `ms`: quanto custou, para a procura saber se a mesma leitura cabe no orçamento
+function idPadraoDe(raiz) {
+  if (padrao === undefined) {
+    const t0 = performance.now();
+    const id = lerIdPadrao(raiz);
+    padrao = { id, ms: performance.now() - t0 };
+  }
+  return padrao.id;
+}
+let avisoDoGit; // GM-37 T8: a causa do git que não disse em que checkout está a entrega (o plano saiu da raiz); `decidir` a zera no começo e a põe no fim do texto
 async function carregarDoLoop(cwd) {
   try {
-    const { checkoutDaSessao, lerSpecs, carregarPlano } = await import('./loop.mjs');
+    const { checkoutDaSessao, lerSpecs, carregarPlano: lerDoLoop, falhaDoGit } = await import('./loop.mjs');
+    let lembrar = false;
+    const carregarPlano = (c) => {
+      try { return lerDoLoop(c, { lembrar, orcamentoMs, origemMs: padrao.ms }); } finally { lembrar = true; avisoDoGit = falhaDoGit(c.raiz); }
+    };
     return { checkout: checkoutDaSessao(cwd), lerSpecs, carregarPlano };
   } catch (e) {
     throw new Falha('checkout_ilegivel', `não consegui achar o checkout da sessão (${e instanceof Error ? e.message : String(e)}); nada foi gravado`);
@@ -373,8 +389,19 @@ function lote(raiz, ctxHook, sessao, impressao) {
 
 const respostasDe = (eventos, id) => eventos.filter((e) => e.tipo === 'dono.resposta' && e.dados?.pergunta === id && 'rotulo' in e.dados);
 
-/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `opcoes.antes`/`depois`: só o teste usa. */
+/** Núcleo puro de decisão: devolve o objeto a imprimir, ou `null` para silêncio. Nunca lança. `opcoes.antes`/`depois`: só o teste usa; `opcoes.orcamentoMs`: o teto da procura do plano no git, só do processo do hook. GM-37 T8: a causa do git que não respondeu vai no fim do texto, 1 vez. */
 export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
+  avisoDoGit = undefined;
+  padrao = undefined;
+  orcamentoMs = opcoes.orcamentoMs;
+  const saida = await decidirSemAviso(texto, cwdProcesso, opcoes);
+  if (avisoDoGit === undefined) return saida;
+  const campo = saida.systemMessage === undefined ? 'reason' : 'systemMessage';
+  const { saidaDoAviso } = await import('./loop.mjs'); // já carregado: foi ele que deu o aviso
+  return { ...saida, [campo]: `${saida[campo].replace(/\.$/, '')}. Aviso: ${avisoDoGit}; ${saidaDoAviso(campo === 'systemMessage')}.` };
+}
+
+async function decidirSemAviso(texto, cwdProcesso, opcoes) {
   try {
     if (texto === null || String(texto).trim() === '') return bloquear('stdin do hook ausente; nada foi gravado');
     let o;
@@ -451,10 +478,13 @@ export async function decidir(texto, cwdProcesso = process.cwd(), opcoes = {}) {
   }
 }
 
+/** GM-37 T8: o teto da soma de todo git da procura do plano, só no processo do hook (10 s para tudo): quem importa este módulo segue com o prazo por chamada. */
+const ORCAMENTO_DA_PROCURA_MS = 1000;
+
 async function principal() {
   let texto = null;
   try { texto = readFileSync(0, 'utf8'); } catch { /* stdin ausente */ }
-  const saida = await decidir(texto);
+  const saida = await decidir(texto, undefined, { orcamentoMs: ORCAMENTO_DA_PROCURA_MS });
   if (saida !== null) process.stdout.write(`${JSON.stringify(saida)}\n`);
   process.exitCode = 0;
 }

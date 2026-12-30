@@ -8,7 +8,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, realpathSync,
 import { join } from 'node:path';
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import { createInterface } from 'node:readline';
-import { AQUI, SCRIPT, ambiente, bytesDoDiario, g, novoTmp, planoDe, semEfeito } from './_loop-cli-helpers.mjs';
+import { AQUI, SCRIPT, ambiente, bytesDoDiario, g, novoTmp, planoDe, semEfeito, wtsNoDisco } from './_loop-cli-helpers.mjs';
 import { gitDoPath } from './_git-do-path.mjs';
 import * as diario from '../dist/diario.js';
 import * as V from '../dist/vaga.js';
@@ -100,14 +100,14 @@ describe('iniciar grava a dona (T8)', () => {
     const amb = ambiente();
     assert.equal(amb.cli(['abrir', 'T1']).rc, 0);
     const antes = amb.eventos().length;
-    const wts = readdirSync(join(amb.dir, '.harness', 'worktrees')).join(',');
+    const wts = wtsNoDisco(amb.dir).join(',');
     for (const papel of ['implementador', 'revisor', 'correcao']) {
       const r = amb.cli(['iniciar', 'T1', papel], { extra: { CLAUDE_CODE_SESSION_ID: undefined } });
       assert.equal(r.rc, 1, `${papel}: ${r.out}`);
       assert.equal(r.j.erro, 'sessao_ausente', papel);
     }
     assert.equal(amb.eventos().length, antes);
-    assert.equal(readdirSync(join(amb.dir, '.harness', 'worktrees')).join(','), wts);
+    assert.equal(wtsNoDisco(amb.dir).join(','), wts);
     // variável inválida (fora do formato de sessão) também não vale como sessão
     const torta = amb.cli(['iniciar', 'T1', 'implementador'], { extra: { CLAUDE_CODE_SESSION_ID: 'a b/c' } });
     assert.equal(torta.j.erro, 'sessao_ausente');
@@ -507,7 +507,7 @@ describe('recusas da dona e o proxima (T33)', () => {
     await iniciarComo(a, A, 'SA');
     const antes = bytesDoDiario(a.amb);
     const p = ok(await a.cli(A, ['proxima', '--vivos', '1'], 'SA2'), 'proxima depois do /clear');
-    assert.deepEqual(p.acao, { tipo: 'continuar', task: 'T1', ponteiro: '.harness/worktrees/T1' });
+    assert.deepEqual(p.acao, { tipo: 'continuar', task: 'T1', ponteiro: '.harness/worktrees/GM-10/T1' });
     const sem = ok(await a.cli(A, ['proxima', '--vivos', '0'], 'SA2'), 'sem agente vivo');
     assert.deepEqual(sem.acao, { tipo: 'retomar', task: 'T1' }, 'sem agente vivo e sem executor orquestrador a tabela manda retomar');
     assert.deepEqual(bytesDoDiario(a.amb), antes, 'proxima não grava');

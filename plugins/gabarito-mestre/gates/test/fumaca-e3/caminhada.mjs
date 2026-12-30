@@ -69,7 +69,7 @@ const sombra = (r, ...args) => cli('sombra.mjs', r.dir, args);
 function aprovar(r, task, arquivo) {
   const passos = [['abrir', task], ['iniciar', task, 'implementador']];
   for (const p of passos) ok(loop(r, ...p), p.join(' '));
-  const wt = join(r.dir, '.harness', 'worktrees', task);
+  const wt = [join(r.dir, '.harness', 'worktrees', 'GM-99', task), join(r.dir, '.harness', 'worktrees', task)].find((p) => existsSync(p));
   writeFileSync(join(wt, arquivo), `export const ${task.toLowerCase()} = 1;\n`);
   git(wt, 'add', arquivo);
   git(wt, 'commit', '-q', '-m', `feat(GM-99): ${task}`);

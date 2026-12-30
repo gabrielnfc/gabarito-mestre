@@ -50,6 +50,7 @@ import { lstatSync, mkdirSync, readFileSync, readdirSync, realpathSync, writeFil
 import { isAbsolute, join, relative, resolve } from 'node:path';
 import { ehEntrypoint } from '../lib/cli.mjs';
 import { ACHADO_MAX_BYTES, achadosDoCiclo, estadoNoDiario, Falha, hashDaLiberacao, perguntaDaLiberacao, progressoDaTask, raizPrincipal, reqsDaLiberacao } from './loop.mjs';
+import { definirPrazoGit, dirDoPlano } from '../lib/base-entrega.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import * as diario from '../dist/diario.js';
@@ -96,21 +97,28 @@ function contexto(cwd, flags) {
   return { cwd, raiz, entrega, dirEntrega: diario.dirEntrega(raiz, entrega), sessao: flags.sessao ?? 'loop' };
 }
 
+/** GM-37 T9: o plano e a spec vêm do checkout da entrega (`dirDoPlano`, que nunca lança); brief, consulta e decisão ficam na raiz principal (`c.dirEntrega`). Guarda em `c` o checkout e o aviso. */
 function carregarPlano(c) {
-  const arq = join(c.dirEntrega, 'plano.json');
-  const rel = relative(c.raiz, arq);
+  definirPrazoGit(1000); // prazo de cada git da procura: a soma, com o git travado, cabe nos 10 s de quem chama
+  let d;
+  try { d = dirDoPlano(c.raiz, c.entrega); } finally { definirPrazoGit(); }
+  c.checkoutPlano = d.checkout;
+  c.avisoPlano = d.aviso;
+  const arq = join(d.dir, 'plano.json');
+  const rel = relative(d.checkout, arq);
+  const nota = d.aviso !== null ? ` (${d.aviso})` : '';
   let texto;
   try {
     texto = readFileSync(arq, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há consulta para esta entrega`);
-    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})`);
+    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há consulta para esta entrega${nota}`);
+    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})${nota}`);
   }
   let bruto;
-  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})`); }
+  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})${nota}`); }
   const v = validarPlano(bruto);
-  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}`);
-  if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"`);
+  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}${nota}`);
+  if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"${nota}`);
   return v.plano;
 }
 
@@ -218,12 +226,13 @@ const caminhoLiteral = (c, hash) => `.harness/entregas/${c.entrega}/sombra/${has
 
 function lerSpec(c, plano) {
   if (typeof plano.spec !== 'string' || plano.spec === '') throw new Falha('plano_sem_spec', 'plano.json sem `spec`: sem a spec não há trecho de REQ para o brief');
-  const abs = resolve(c.raiz, plano.spec);
-  const rel = relative(c.raiz, abs);
+  const base = c.checkoutPlano ?? c.raiz; // a spec é lida no checkout de onde veio o plano (em 2b, a raiz)
+  const abs = resolve(base, plano.spec);
+  const rel = relative(base, abs);
   if (rel === '' || rel.startsWith('..') || isAbsolute(rel)) throw new Falha('spec_fora_da_raiz', `plano.spec "${plano.spec}" sai da raiz do repositório`);
   try {
     const real = realpathSync(abs);
-    const relReal = relative(realpathSync(c.raiz), real);
+    const relReal = relative(realpathSync(base), real);
     if (relReal.startsWith('..') || isAbsolute(relReal)) throw new Falha('spec_fora_da_raiz', `plano.spec "${plano.spec}" aponta para fora da raiz (symlink)`);
     return readFileSync(real, 'utf8');
   } catch (e) {
@@ -427,6 +436,8 @@ function perguntar(cwd, flags) {
     return perguntarSombra(cwd, flags, rastro);
   } catch (e) {
     if (e instanceof Falha && ERROS_COM_RASTRO.includes(e.erro) && rastro.c !== undefined) deixarRastro(rastro, flags, e);
+    // o aviso do checkout nunca se perde: a recusa de depois do plano (spec, task fora do plano…) também o leva
+    if (e instanceof Falha && rastro.c?.avisoPlano != null) e.extra = { ...e.extra, aviso_plano: rastro.c.avisoPlano };
     throw e;
   }
 }
@@ -520,7 +531,7 @@ function perguntarSombra(cwd, flags, rastro) {
   // T39: na liberação, as emendas de REQ-DIA-2 entram na versão e no brief (a mesma regra de `hashDaLiberacao`)
   const reqsDasEmendas = liberacao ? reqsDaLiberacao(tarefa) : reqs;
   // T39 r1 (MAJOR 1): os achados lidos UMA vez alimentam o brief e o hash (`hashDaLiberacao`, a régua de `liberar`): insumo novo, hash novo
-  const achados = liberacao ? achadosDoCiclo(c.raiz, eventos, task) : undefined;
+  const achados = liberacao ? achadosDoCiclo(c.raiz, eventos, task, plano.entrega) : undefined;
   let hash;
   try {
     hash = liberacao ? hashDaLiberacao(plano, eventos, task, c.raiz, achados) : hashPergunta(textoAncora(ancora), versaoDe(est, reqsDasEmendas, task), sobreProposta === undefined ? pergunta : `${pergunta} [proposta #${sobreProposta.p.seq}]`);
@@ -536,7 +547,7 @@ function perguntarSombra(cwd, flags, rastro) {
   else if (sobreProposta !== undefined) item = `${SESSAO_EMENDAS}:${sobreProposta.p.seq}`;
   if (item !== undefined && falhasDaSombra(eventos, item) >= FALHAS_DA_SOMBRA_MAX) throw itemDoDono(item);
 
-  const avisos = semTrecho.length > 0 ? { aviso: semTrecho } : {};
+  const avisos = { ...(semTrecho.length > 0 ? { aviso: semTrecho } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {}) };
   const decisao = projetarDecisoes(eventos).get(hash);
   // GM-26 T3 r2: decisão de liberação gravada na 2.7.0 sem `libera` segue no cache, mas `liberar` a recusa (`libera ausente`): a saída diz a falta e a saída
   // `DecisaoSombra` não leva `libera`: lê-se do evento da decisão vigente
@@ -552,7 +563,7 @@ function perguntarSombra(cwd, flags, rastro) {
 
   const emendas = est.aprovadas.filter((p) => daAncora(p, task ?? '', reqsDasEmendas)).map((p) => ({ proposta_seq: p.seq, req: rotuloDaAncora(p), diff: p.diff }));
   const base = montarBrief({ pergunta, ancora: textoAncora(ancora), spec: plano.spec, trechos, emendas, semTrecho, ...(tarefa !== undefined ? { task: tarefa } : {}) });
-  const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task), reprovacoesDaTask(eventos, task)) : base;
+  const comBase = liberacao ? comProgresso(comAchados(base, task, achados), progressoDaTask(c.raiz, eventos, task, plano.entrega), reprovacoesDaTask(eventos, task)) : base;
   const comEmenda = sobreProposta === undefined ? comBase : comProposta(comBase, sobreProposta);
   const conteudo = d === undefined ? comEmenda : comDuvida(comEmenda, d, categoriaErrada);
 
@@ -751,7 +762,7 @@ function registrarResposta(cwd, pos, flags) {
   gravarEvento(c, 'decisao.sombra', dados);
   // a Sombra disse que a dúvida do dono era técnica: o evento a devolve a ela (a decisão, que vem antes, nunca a fecha)
   if (r.categoria_errada === true) gravarEvento(c, 'duvida.recategorizada', { duvida: item, pergunta_hash: hash, categoria: 'tecnica' });
-  return { evento: { tipo: 'decisao.sombra', ...dados }, ...(proximo !== undefined ? { proximo } : {}) };
+  return { evento: { tipo: 'decisao.sombra', ...dados }, ...(proximo !== undefined ? { proximo } : {}), ...(c.avisoPlano != null ? { aviso_plano: c.avisoPlano } : {}) };
 }
 
 // ─────────────────────────────────────────────────────────────── despacho

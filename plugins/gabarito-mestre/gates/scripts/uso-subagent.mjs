@@ -199,11 +199,20 @@ function lerStdin() {
 }
 
 /** Mesma regra da guarda para a pasta da entrega: id de PBI no nome da branch, senão `_sem-id`. */
-function pastaEntrega(raiz, diario) {
+async function pastaEntrega(raiz, diario) {
   let branch = null;
   try { branch = git(['symbolic-ref', '--short', 'HEAD'], raiz) || null; } catch { /* HEAD solto ou sem git */ }
   const pbi = branch === null ? null : (ID_ENTREGA_RE.exec(branch)?.[0] ?? null);
-  return diario.dirEntrega(raiz, pbi);
+  if (pbi === null) return diario.dirEntrega(raiz, null);
+  // GM-37 T13 (REQ-PAR-1): o custo vai ao diário da raiz principal (sem a pasta da entrega lá, ao do checkout da sessão, como antes). Ponteiro ilegível ou `dist/guarda.js` que não carrega: nada se grava, e a causa vai ao stderr
+  try {
+    const rd = (await import('../dist/guarda.js')).raizDoDiario(raiz, pbi);
+    if (!rd.ilegivel) return diario.dirEntrega(rd.raiz, pbi);
+    process.stderr.write('uso-subagent: o ponteiro da worktree ou a pasta da entrega não se leu; o custo não foi gravado\n');
+  } catch (e) {
+    process.stderr.write(`uso-subagent: dist/guarda.js não carregou (${String(e?.code ?? e?.name ?? 'erro').slice(0, 60)}); o custo não foi gravado\n`);
+  }
+  return null;
 }
 
 /** A task única em voo no diário (qualquer papel), ou `null` com 0, 2 ou mais, ou diário que não projeta. Nunca lança. */
@@ -237,8 +246,8 @@ async function main() {
   const raiz = raizDe(process.env.CLAUDE_PROJECT_DIR) ?? raizDe(e.cwd);
   if (raiz === null || !existsSync(join(raiz, '.harness'))) return;
   const diario = await import('../dist/diario.js');
-  const dir = pastaEntrega(raiz, diario);
-  if (!existsSync(dir)) return;
+  const dir = await pastaEntrega(raiz, diario);
+  if (dir === null || !existsSync(dir)) return;
 
   const agente = `subagent:${e.agent_id}`;
   const papel = papelDoAgente(e.agent_type);

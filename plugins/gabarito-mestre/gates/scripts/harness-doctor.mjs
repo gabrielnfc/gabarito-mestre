@@ -87,7 +87,36 @@ try {
 } catch (e) {
   baseEntregaErro = textoDoErro(e);
 }
+/**
+ * `lib/base-entrega.mjs` (GM-37 T7: onde está a worktree e o plano de uma entrega), em import dinâmico PRÓPRIO: sem ele (ou sem o `dist/trilha.js` que ele importa) o doctor segue,
+ * e os dois checks que o usam dizem que não conferiram, nunca "tudo certo".
+ */
+let baseDaEntrega = null;
+let baseDaEntregaErro = '';
+try {
+  const m = await import('../lib/base-entrega.mjs');
+  if (typeof m.worktreesDe !== 'function' || typeof m.dirDoPlano !== 'function' || typeof m.definirPrazoGit !== 'function') throw new Error('exports ausentes');
+  baseDaEntrega = { worktreesDe: m.worktreesDe, dirDoPlano: m.dirDoPlano, definirPrazoGit: m.definirPrazoGit };
+} catch (e) {
+  baseDaEntregaErro = textoDoErro(e);
+}
 import { validarDb } from './db-template.mjs';
+
+const listasDoGit = new Map(); // raiz → resposta de `worktreesDe`, ok ou falha: o doctor pergunta a lista ao git 1 vez por rodada
+function listaDoGit(root) {
+  if (!listasDoGit.has(root)) listasDoGit.set(root, baseDaEntrega.worktreesDe(root));
+  return listasDoGit.get(root);
+}
+
+/** A raiz PRINCIPAL do repositório: `root` como veio, se ela é o principal; senão o caminho que o git lista. Sem o módulo ou sem git: `root`. */
+function raizPrincipalDe(root) {
+  if (baseDaEntrega === null) return root;
+  const l = listaDoGit(root);
+  if (!l.ok) return root;
+  let a = root;
+  try { a = realpathSync(root); } catch { /* sem realpath: como veio */ }
+  return a === l.principal.caminho ? root : l.principal.caminho;
+}
 
 /**
  * GM-23 T11 (REQ-WKT-1, S7 a): pacotes de `package.json#workspaces` de `wt` cujo `require.resolve`, a partir de `wt`, cai FORA de `wt`
@@ -360,8 +389,22 @@ function lerArvoreDeAprendizados(root) {
   const dir = join(root, '.harness', 'entregas');
   const { porEntrega, avisos } = nucleo.lerAprendizados(dir);
   const planos = new Map();
+  const principal = raizPrincipalDe(root);
+  if (baseDaEntrega === null && porEntrega.size > 0) avisos.push(`aprendizados: o plano de cada entrega foi lido da raiz, sem conferir os outros checkouts (lib/base-entrega.mjs não carregou: ${baseDaEntregaErro})`);
+  // git que não lista os checkouts: 1 aviso com a causa e os planos lidos da raiz, sem perguntar de novo por entrega (`dirDoPlano` pergunta ao git)
+  const lista = baseDaEntrega === null || porEntrega.size === 0 ? null : listaDoGit(root);
+  if (lista !== null && !lista.ok) avisos.push(`aprendizados: ${lista.motivo}: leio os planos da raiz`);
+  let gitListou = baseDaEntrega !== null && (lista === null || lista.ok); // vira falso na 1ª entrega em que o módulo diz 'sem_git': as seguintes são lidas da raiz, sem perguntar de novo (1 aviso)
   for (const nome of porEntrega.keys()) {
-    const arqPlano = join(dir, nome, 'plano.json');
+    // o plano da entrega mora no checkout dela (`dirDoPlano`); sem checkout secundário, ou sem o plano nele, é o da raiz
+    let dirDoPlano = join(dir, nome);
+    if (gitListou) {
+      const d = baseDaEntrega.dirDoPlano(principal, nome);
+      dirDoPlano = d.dir;
+      if (d.motivo === 'sem_git') gitListou = false;
+      if (d.aviso !== null && d.aviso !== undefined) avisos.push(`aprendizados: ${nome}: ${d.aviso}`); // 2 ou mais checkouts, git com erro, empate de planos: o aviso do módulo chega ao dono
+    }
+    const arqPlano = join(dirDoPlano, 'plano.json');
     try {
       try { lstatSync(arqPlano); } catch { continue; } // sem plano: sem âncora, calado
       if (!lstatSync(arqPlano).isFile()) { avisos.push(`aprendizados: ${nome}/plano.json inválido (não é arquivo regular); pendências não conferidas`); continue; }
@@ -1239,9 +1282,28 @@ export const CHECKS = [
     label: 'worktrees do loop resolvem os pacotes do workspace dentro delas',
     fix: 'a worktree não tem node_modules: o pacote do workspace resolve no do principal e o gate mede o código da base. Rode `npm install` na worktree ou use o contorno documentado — é aviso: não muda o nível nem quebra o CI',
     detect: (ix) => {
-      const pasta = join(ix.root, '.harness', 'worktrees');
+      // de dentro de uma worktree ou de um checkout secundário a pasta das worktrees é a do principal (`.git` arquivo = secundário)
+      const pasta = join(raizPrincipalDe(ix.root), '.harness', 'worktrees');
+      const gitEhArquivo = (() => { try { return lstatSync(join(ix.root, '.git')).isFile(); } catch { return false; } })();
+      if (gitEhArquivo && baseDaEntrega !== null) {
+        const l = listaDoGit(ix.root);
+        if (!l.ok) return { found: false, evidence: `worktrees do loop não conferidas: este checkout é secundário e o git não listou o principal (${l.motivo})` };
+      }
+      const subpastas = (d) => { try { return readdirSync(d, { withFileTypes: true }).filter((n) => n.isDirectory()).map((n) => n.name).sort(); } catch { return []; } };
+      const pastas = subpastas(pasta);
       let nomes = [];
-      try { nomes = readdirSync(pasta, { withFileTypes: true }).filter((n) => n.isDirectory()).map((n) => n.name).sort(); } catch { /* sem worktrees */ }
+      if (pastas.length > 0) {
+        // worktree = pasta REGISTRADA no git: `worktrees/<task>` (antiga) ou `worktrees/<entrega>/<task>` (nova); a pasta da entrega sozinha não é worktree
+        if (baseDaEntrega === null) return { found: false, evidence: `worktrees do loop não conferidas (lib/base-entrega.mjs não carregou: ${baseDaEntregaErro})` };
+        const lista = listaDoGit(ix.root);
+        if (!lista.ok) return { found: false, evidence: `worktrees do loop não conferidas: ${lista.motivo}` };
+        const registradas = new Set(lista.blocos.slice(1).filter((b) => !b.prunable && !b.bare && existsSync(b.caminho)).map((b) => b.caminho));
+        const registrada = (c) => { try { return registradas.has(realpathSync(c)); } catch { return false; } };
+        for (const p of pastas) {
+          if (registrada(join(pasta, p))) nomes.push(p);
+          else for (const t of subpastas(join(pasta, p))) if (registrada(join(pasta, p, t))) nomes.push(`${p}/${t}`);
+        }
+      }
       const achados = [];
       for (const n of nomes) for (const l of workspacesForaDaWorktree(join(pasta, n))) achados.push(`${n}: ${limpa(l, 400)}`);
       return achados.length === 0
@@ -1687,6 +1749,7 @@ export function parseDeclaredLevel(agentsMd) {
 }
 
 export function run(root = process.cwd(), overrides = {}) {
+  listasDoGit.clear(); // cada rodada pergunta de novo ao git (a resposta guardada vale só dentro dela)
   const cfgFile = join(root, 'harness.config.json');
   let fileCfg = {};
   let configInvalido = false;
@@ -1851,6 +1914,8 @@ function gravarCache(root, out) {
 }
 
 function main(argv) {
+  // 2 s por chamada de git do módulo, só no processo do doctor (nunca no import: o cartão e o `loop.mjs` importam este arquivo e o prazo do módulo é global); o doctor roda dentro do hook de início de sessão do cartão.
+  baseDaEntrega?.definirPrazoGit(2000);
   const root = raizSemGitDirHerdado();
   const out = run(root);
   if (argv.includes('--cache')) gravarCache(root, out); // antes do exit: o cartão precisa do cache mesmo quando o repo mente

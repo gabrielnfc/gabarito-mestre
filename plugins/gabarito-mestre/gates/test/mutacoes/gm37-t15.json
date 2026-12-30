@@ -1,0 +1,946 @@
+[
+ {
+  "nome": "T15a_commita_sempre_na_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (d.ok) return { checkout: d.caminho, secundario",
+  "para": "if (d.ok) return { checkout: c.raiz, secundario",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-de-b-commita-em-b\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15b_recusa_sem_checkout",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (branch !== null && (dona === null || dona === c.entrega)) {",
+  "para": "if (false) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-sem-checkout-igual\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15c_sem_git_grava_na_raiz",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (d.motivo !== 'nenhum' && d.motivo !== 'varios') throw semGit(",
+  "para": "if (d.motivo === 'sem_git') return { checkout: c.raiz, secundario: false, aviso: null, recusa: null };\n  if (false) throw semGit(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-git-sem-resposta\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15d_le_o_diario_do_secundario",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const eventos = lerDiarioEstrito(c.dirEntrega);",
+  "para": "const eventos = lerDiarioEstrito(join(checkoutParaEscrever(c.raiz, c.entrega).caminho, relative(c.raiz, c.dirEntrega)));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-traz-os-eventos\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15e_branch_de_outra_commita",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (branch !== null && (dona === null || dona === c.entrega)) {",
+  "para": "if (branch !== null) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15f_head_solto_commita",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (branch !== null && (dona === null || dona === c.entrega)) {",
+  "para": "if (dona === null || dona === c.entrega) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal em HEAD solto\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15g_sem_aviso_da_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "aviso: `o registro.md fica commitado em ${branch}, a branch do checkout principal: ${d.detalhe}` };",
+  "para": "aviso: null };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-sem-checkout-igual\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15h_sem_mkdir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "    mkdirSync(dirname(destino), { recursive: true });\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-cria-a-pasta\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15i_dois_secundarios_escolhe_o_1o",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (d.ok) return { checkout: d.caminho, secundario",
+  "para": "if (d.motivo === 'varios') return { checkout: d.candidatos[0].caminho, secundario: true, aviso: null, recusa: null };\n  if (d.ok) return { checkout: d.caminho, secundario",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"B em 2 secund\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15j_grava_com_ja_commitado_em_b",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "destinos.find((b) => tem(b.ref))?.nome",
+  "para": "undefined",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-ja-commitado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15k_grava_por_cima_do_rastreado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "tem('HEAD') ? 'no HEAD do checkout principal' : ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"rastreado no HEAD\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15l_falha_conta_como_nao_commitado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "throw semGit(String(e.message ?? e));",
+  "para": "nomes = nomes ?? []; saidas = saidas ?? [];",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que falha não conta\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15m_propria_wt_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (branch !== null && (dona === null || dona === c.entrega)) {",
+  "para": "if (branch !== null && dona === null) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-sem-checkout-igual\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15n_config_nao_lida_vale_o_padrao",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (padrao.id === null) throw semGit(padrao.motivo);",
+  "para": "if (padrao.id === null) padrao.id = PADROES.idPadrao;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"2ª leitura\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15o_refs_nao_lidas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"2ª leitura\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15p_blob_nao_lido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": " || motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"2ª leitura\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15q_id_nao_texto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "typeof v !== 'string' || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-id-padrao\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15r_id_vazio",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "v.length === 0 || ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-id-padrao\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15s_id_longo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": " || v.length > 200",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-id-padrao\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15t_id_regex_invalida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "try { new RegExp(v); } catch { return { id: PADROES.idPadrao }; }",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-id-padrao\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15u_so_branches_locais",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "'refs/heads', 'refs/remotes')",
+  "para": "'refs/heads')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"no remoto\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15v_branch_de_task_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "    .filter((b) => !b.nome.startsWith('wt/'))\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15w_destino_sempre_os_neutros",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "daEntrega.length > 0 ? daEntrega : todas.filter((b) => b.id === null)",
+  "para": "todas.filter((b) => b.id === null)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-ja-commitado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15x_sem_branch_nao_olha_a_main",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "daEntrega.length > 0 ? daEntrega : todas.filter((b) => b.id === null)",
+  "para": "daEntrega",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-ja-commitado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15y_olha_toda_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "daEntrega.length > 0 ? daEntrega : todas.filter((b) => b.id === null)",
+  "para": "todas",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15z_rebase_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "branch === null ? 'se há um rebase parado, conclua-o; ' : ''",
+  "para": "''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal em HEAD solto\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aa_saida_de_varios_some",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  if (varios) saida = ",
+  "para": "  if (false) saida = ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"B em 2 secund\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ab_sem_limpeza",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const limpeza = nomes.length === 0 ? '' :",
+  "para": "const limpeza = true ? '' :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ac_limpeza_sem_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const limpeza = nomes.length === 0 ? '' :",
+  "para": "const limpeza = false ? '' :",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"B sem branch\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ad_nome_repetido",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "[...new Set(daEntrega.map((b) => b.nome))]",
+  "para": "daEntrega.map((b) => b.nome)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ae_saida_com_branch_que_nao_ha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "else if (saidas.length > 0) saida",
+  "para": "else saida",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"B sem branch\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15af_checkout_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "...(alvo.secundario ? { checkout: alvo.checkout } : {})",
+  "para": "...{}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-de-b-commita-em-b\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ag_checkout_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "...(alvo.secundario ? { checkout: alvo.checkout } : {})",
+  "para": "checkout: alvo.checkout",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-no-principal\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ah_recusa_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  if (alvo.recusa !== null) throw new Falha('registro_nao_commitado', alvo.recusa);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ai_leio_da_raiz_na_mensagem",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "d.detalhe.replace(/: leio da raiz$/, '')",
+  "para": "d.detalhe",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-git-sem-resposta\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aj_add_no_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "git(checkout, '--literal-pathspecs', 'add'",
+  "para": "git(c.raiz, '--literal-pathspecs', 'add'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-de-b-commita-em-b\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ak_commit_no_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "git(checkout, '--literal-pathspecs', 'commit'",
+  "para": "git(c.raiz, '--literal-pathspecs', 'commit'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-de-b-commita-em-b\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15al_sha_do_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "git(checkout, 'rev-parse', 'HEAD')",
+  "para": "git(c.raiz, 'rev-parse', 'HEAD')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-de-b-commita-em-b\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15am_rastreado_no_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "git(checkout, '--literal-pathspecs', 'ls-files'",
+  "para": "git(c.raiz, '--literal-pathspecs', 'ls-files'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-repete\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15an_igual_no_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "git(checkout, '--literal-pathspecs', 'diff'",
+  "para": "git(c.raiz, '--literal-pathspecs', 'diff'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-repete\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ao_escreve_por_cima",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "    renameSync(tmp, destino);\n",
+  "para": "    { const f = openSync(destino, 'w'); writeSync(f, texto); closeSync(f); unlinkSync(tmp); }\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-troca-por-rename\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aq_ja_commitado_sem_dizer_onde",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "está commitado (${commitadoEm})",
+  "para": "está commitado",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-ja-commitado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ar_detalhe_fora_da_recusa",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "${saida}${limpeza} (${d.detalhe})`",
+  "para": "${saida}${limpeza}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15as_dona_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "a branch da ${dona}`",
+  "para": "a branch de outra`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15at_rebase_calado_na_que_nao_grava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "se refaz do diário; ${rebase}",
+  "para": "se refaz do diário; ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-ja-commitado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15au_detalhe_fora_da_que_nao_grava",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "${rebase}${saida} (${d.detalhe})`);",
+  "para": "${rebase}${saida}`);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-ja-commitado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15av_pergunta_por_outro_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "'--name-only', ref, '--', rel)",
+  "para": "'--name-only', ref, '--', 'README.md')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15aw_tmp_fora_da_pasta_no_principal",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const tmp = join(dirname(destino), ",
+  "para": "const tmp = join(c.raiz, ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-tmp-no-mesmo\" test/loop-aprendizado.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ax_tmp_fora_da_pasta_no_secundario",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const tmp = join(dirname(destino), ",
+  "para": "const tmp = join(c.raiz, ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-troca-por-rename\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ay_rebase_merge_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "['rebase-merge', 'rebase-apply']",
+  "para": "['rebase-apply']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"rebase --merge\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15az_rebase_apply_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "['rebase-merge', 'rebase-apply']",
+  "para": "['rebase-merge']",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"rebase --apply\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ba_rebase_de_qualquer_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "'head-name')) === ref)",
+  "para": "'head-name')) !== '')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"OUTRAS branches\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bb_bisect_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "=== ramo) como = 'bisect'",
+  "para": "=== null) como = 'bisect'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-bisect\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bc_bisect_de_qualquer_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "=== ramo) como = 'bisect'",
+  "para": "!== '') como = 'bisect'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"OUTRAS branches\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bd_pasta_apagada_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "lerSeHouver(join(r, 'HEAD')) === `ref: ${ref}`",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"secund.rio de B apagado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15be_pasta_apagada_de_qualquer_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "lerSeHouver(join(r, 'HEAD')) === `ref: ${ref}`",
+  "para": "true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"OUTRAS branches\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bf_apagada_com_rebase_manda_concluir",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "(como !== null || ",
+  "para": "(como === null && ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"apagada com o rebase\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bg_principal_nao_olhado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "[comum, ...registros]",
+  "para": "[...registros]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-no-principal\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bh_secundarios_nao_olhados",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "[comum, ...registros]",
+  "para": "[comum]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-bisect\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bi_travada_calada",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "travada: existsSync(join(r, 'locked'))",
+  "para": "travada: false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"travada\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bj_travada_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "travada: existsSync(join(r, 'locked'))",
+  "para": "travada: true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"secund.rio de B apagado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bk_sem_prune",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "git worktree prune && ${add}`",
+  "para": "${add}`",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"secund.rio de B apagado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bl_sem_repair",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "se foi movida, rode git worktree repair <pasta nova>; ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-pasta-movida\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bm_remota_sem_dizer_o_remoto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const local = refs.includes(`refs/heads/${ramo}`);",
+  "para": "const local = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-so-no-remoto\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bn_so_o_primeiro_remoto",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": ": refs.map((r) =>",
+  "para": ": refs.slice(0, 1).map((r) =>",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-so-no-remoto\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bo_so_a_primeira_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "${saidas.join('; ou ')} e repita",
+  "para": "${saidas[0]} e repita",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-duas-branches\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bp_aspa_sem_escape",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "s.replaceAll(\"'\", \"'\\\\''\")",
+  "para": "s",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-caminho-dificil\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bq_caminho_sem_aspas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "const noShell = (s) => (",
+  "para": "const noShell = (s) => (true || ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-bisect\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15br_ilegivel_vira_livre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "    throw e;\n  }\n}\n/** Palavra",
+  "para": "    return '';\n  }\n}\n/** Palavra",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-registro-ilegivel\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bs_arquivo_solto_derruba",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": " || e.code === 'ENOTDIR') return ''",
+  "para": ") return ''",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"OUTRAS branches\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bt_ponteiro_relativo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "resolve(r, lerSeHouver(join(r, 'gitdir')))",
+  "para": "resolve(lerSeHouver(join(r, 'gitdir')))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-caminho-dificil\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bu_pasta_do_git_pelo_cwd",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "resolve(raiz, git(raiz, 'rev-parse', '--git-common-dir'))",
+  "para": "resolve(git(raiz, 'rev-parse', '--git-common-dir'))",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-bisect\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bv_rebase_sem_dizer_onde",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "parado em ${caminho} (git -C ${onde} rebase",
+  "para": "parado (git rebase",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"rebase --merge\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bw_bisect_sem_dizer_onde",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "em ${caminho} (git -C ${onde} bisect",
+  "para": "(git bisect",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-bisect\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15bx_apagada_sem_citar_a_pasta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "a pasta ${caminho}, que prende ${ramo},",
+  "para": "uma pasta",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"secund.rio de B apagado\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ca_sem_prova_sem_ponto_git",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  provarDestino(deps, alvo);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"travado e sem .git\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cb_sem_prova_pasta_vazia",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  provarDestino(deps, alvo);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recriada vazia\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cc_sem_prova_pastas_trocadas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  provarDestino(deps, alvo);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trocadas . m.o, 2 na troca\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cd_sem_prova_principal_trocado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  provarDestino(deps, alvo);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal trocado de\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ce_prova_nao_exige_o_ponto_git",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (e.code === 'ENOENT' || e.code === 'ENOTDIR') return nao('sem_ponto_git'",
+  "para": "if (e.code === 'NUNCA') return nao('sem_ponto_git'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"subpasta do checkout\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cf_ponto_git_em_arquivo",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": " || e.code === 'ENOTDIR') return nao('sem_ponto_git'",
+  "para": ") return nao('sem_ponto_git'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"subpasta do checkout\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cg_topo_nao_conferido",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (a.dev !== b.dev || a.ino !== b.ino)",
+  "para": "if (a.dev !== b.dev)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"subpasta do checkout\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ch_topo_pelo_texto",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (a.dev !== b.dev || a.ino !== b.ino)",
+  "para": "if (topo !== caminho)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"prova o checkout na branch\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ci_head_que_falha_vira_solto",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (e.status !== 1) throw e;",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git com erro no\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cj_head_solto_vira_falha",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (e.status !== 1) throw e;",
+  "para": "throw e;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"HEAD solto . sem prova\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ck_branch_de_task_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "certa = !atual.startsWith('wt/') && ",
+  "para": "certa = ",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"de task da pr.pria\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cl_qualquer_entrega_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "idDaBranch(atual, padrao.id) === entrega;",
+  "para": "idDaBranch(atual, padrao.id) !== null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"de task da pr.pria\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cm_branch_de_nenhuma_prova",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "idDaBranch(atual, padrao.id) === entrega;",
+  "para": "[null, entrega].includes(idDaBranch(atual, padrao.id));",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"de task da pr.pria\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cn_branch_lida_ignorada",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "let certa = atual === branch;",
+  "para": "let certa = branch !== undefined;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"s. a branch lida\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15co_solto_passa_sem_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "let certa = atual === branch;",
+  "para": "let certa = atual == branch;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"de task da pr.pria\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cp_branch_lida_vale_se_carrega",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (branch === undefined && atual !== null) {",
+  "para": "if (atual !== null) {",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"s. a branch lida\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cq_padrao_da_pasta",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "const padrao = idPadraoCache(raiz);\n    if (!padrao.ok) return nao(",
+  "para": "const padrao = idPadraoCache(caminho);\n    if (!padrao.ok) return nao(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"vale o idPadrao de\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cr_config_nao_lida_passa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "if (!padrao.ok) return nao('sem_git', padrao.motivo);",
+  "para": "if (!padrao.ok) padrao.id = PADROES.idPadrao;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"vale o idPadrao de\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cs_falha_sem_a_causa",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "falhou: ${String(e?.stderr || ",
+  "para": "falhou: ${String(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git com erro no\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15ct_falha_vira_outra_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "return nao('sem_git', `a prova do checkout",
+  "para": "return nao('outra_branch', `a prova do checkout",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git com erro no\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cu_solto_sem_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "de": "nao(atual === null ? 'head_solto' : 'outra_branch'",
+  "para": "nao('outra_branch'",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"de task da pr.pria\" test/base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cv_prova_sem_a_branch_lida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "{ raiz: c.raiz, branch: alvo.branch }",
+  "para": "{ raiz: c.raiz }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-sem-checkout-igual\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cw_destino_sem_a_branch_lida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "recusa: null, branch };",
+  "para": "recusa: null };",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-sem-checkout-igual\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cx_prova_que_falha_perde_a_regra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  if (p.motivo === 'sem_git' && saida === 'repita') throw gitMudo(deps, p.causa);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"git que falha durante a prova\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cy_toda_recusa_vira_git_mudo",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (p.motivo === 'sem_git' && saida",
+  "para": "if (saida",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal trocado de\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15cz_ponteiro_quebrado_so_repita",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": " && saida === 'repita') throw gitMudo",
+  "para": ") throw gitMudo",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aponta para o que n.o h\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15da_ilegivel_manda_repair",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "catch (e) { throw gitMudo(deps, `${p.causa}; ${e.message}`); }",
+  "para": "catch { saida = 'rode git worktree repair e repita'; }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"que n.o se l. . git sem\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15db_pasta_vazia_manda_repair",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "readdirSync(checkout).length === 0",
+  "para": "false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recriada vazia\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dc_unlock_calado",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "podar(existsSync(join(meu, 'locked'))",
+  "para": "podar(false",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"recriada vazia\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dd_unlock_sempre",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "podar(existsSync(join(meu, 'locked'))",
+  "para": "podar(true",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"tirar do lugar\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15de_pasta_git_vira_repair",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (!ehPasta(join(checkout, '.git')) && apontado",
+  "para": "if (apontado",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"tirar do lugar\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15df_ponteiro_para_o_que_nao_ha",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "alvo !== undefined && existsSync(resolve(p, alvo)) ?",
+  "para": "alvo !== undefined ?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aponta para o que n.o h\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dg_sem_dono_vira_mv",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (registrada === undefined || vistas",
+  "para": "if (vistas",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"tirar do lugar\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dh_copia_vira_troca",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "|| vistas.includes(registrada)) break;",
+  "para": ") break;\n    if (vistas.includes(registrada)) return `rode git worktree repair e repita`;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c.pia de A no lugar\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15di_sem_devolver_a_pasta",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "if (!existsSync(registrada)) return",
+  "para": "if (false) return",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"posta no lugar\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dj_troca_sem_todas_as_pastas",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "repair ${vistas.map(noShell).join(' ')}",
+  "para": "repair ${noShell(checkout)}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"trocadas . m.o, 2 na troca\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dk_branch_mudada_manda_repair",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "vistas.length === 1 ? 'repita' : ",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"secund.rio trocado de branch\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dl_principal_sem_saida",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "  if (meu === undefined) return 'repita';\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"principal trocado de\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dm_rev3_ref_de_outra_branch",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "daEntrega.filter((b) => b.nome === n).map((b) => b.ref)",
+  "para": "daEntrega.map((b) => b.ref)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-local-e-remota\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dn_remoto_com_barra",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "return r === undefined ? ref.replace",
+  "para": "return true ? ref.replace",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-remoto-com-barra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15do_remoto_pelo_comeco_do_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "ref.startsWith(`refs/remotes/${x}/`)",
+  "para": "ref.startsWith(`refs/remotes/${x}`)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-saida-local-e-remota\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dp_ref_de_remoto_sem_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "/^refs\\/(heads|remotes\\/[^/]+)\\//",
+  "para": "/^refs\\/heads\\//",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"registro-nao-commita-em-outra\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T15dq_prova_rele_o_config",
+  "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-aprendizado.mjs",
+  "de": "{ raiz: c.raiz, branch: alvo.branch }",
+  "para": "{ branch: alvo.branch }",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"sem ler o config de novo\" test/registro-base-entrega.test.mjs",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

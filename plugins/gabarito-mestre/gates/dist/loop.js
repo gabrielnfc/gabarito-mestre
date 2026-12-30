@@ -587,7 +587,7 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
     const entram = donos === undefined && !(emVoo.length > 0 && coberta(emVoo[0]          )) ? emVoo.slice(0, 1) : emVoo;
     return entram.map((id) => ({ id, passo: passoDe(id) }));
   };
-  const andar = (p                              )           => (p.passo === 'continuar' ? { tipo: 'continuar', task: p.id, ponteiro: `.harness/worktrees/${p.id}` } : { tipo: 'retomar', task: p.id });
+  const andar = (p                              )           => (p.passo === 'continuar' ? { tipo: 'continuar', task: p.id, ponteiro: `.harness/worktrees/${plano.entrega}/${p.id}` } : { tipo: 'retomar', task: p.id });
   const grupo1 = (ps                                )                       => {
     const p = ps.find((x) => x.passo === 'continuar' || x.passo === 'retomar');
     return p === undefined ? undefined : andar(p);
@@ -713,12 +713,13 @@ export const ABORDAGENS_MAX = 2;
 // A extensão começa por LETRA: versão ("2.1.0", "v2.1.0-alpha.2") não é arquivo (T36 r1 MINOR-6).
 const LOCAL_RE = /([A-Za-z0-9_./@-]+\.[A-Za-z][A-Za-z0-9]*)(?::(\d+))?/;
 
-/** Caminho do achado na forma relativa à raiz do repo: tira `./`, a raiz e o `.harness/worktrees/<task>/` (o mesmo arquivo citado absoluto num ciclo e relativo no outro é UM achado). */
+/** Caminho do achado na forma relativa à raiz do repo: tira `./`, a raiz e o `.harness/worktrees/<entrega>/<task>/` ou o antigo `.harness/worktrees/<task>/` (o mesmo arquivo citado absoluto num ciclo e relativo no outro é UM achado). */
 function relativoARaiz(arquivo        , raiz         )         {
   let n = arquivo;
   if (typeof raiz === 'string' && raiz !== '') {
     const base = `${raiz.replace(/\/+$/, '')}/`;
-    if (n.startsWith(base)) n = n.slice(base.length).replace(/^\.harness\/worktrees\/[^/]+\//, '');
+    // Novo = entrega (`[A-Z]+-\d+`) + id de task (forma de ID_RE do CLI) + `/`; o resto é o antigo (1 nível). Limite: antigo cuja task tem forma de entrega (`GM-2/src/a.ts`) lê-se como novo; só pelo texto não se distingue.
+    if (n.startsWith(base)) n = n.slice(base.length).replace(/^\.harness\/worktrees\/(?:[A-Z]+-\d+\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}\/|[^/]+\/)/, '');
   }
   return n.replace(/^(?:\.\/)+/, '');
 }

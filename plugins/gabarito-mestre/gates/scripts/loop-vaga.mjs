@@ -17,6 +17,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFileSync, closeSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, unlinkSync, writeSync } from 'node:fs';
 import { resolve, sep } from 'node:path';
 import { lerConta } from '../lib/agentes.mjs';
+import { definirPrazoGit, dirDoPlano, worktreesDe } from '../lib/base-entrega.mjs';
 import { dirConfigClaude, ehConfigPadrao } from '../lib/config-claude.mjs';
 import { comandoAttach, mostrarSessao } from '../lib/terminal.mjs';
 import { dirEntrega, recusaCanario } from '../dist/diario.js';
@@ -632,17 +633,38 @@ async function recuperar(deps, apelido) {
 
 /** Tasks em voo no diário da entrega da vaga (no clone dela). Plano ou diário ilegível recusa: nunca vira lista vazia. */
 function tasksDaVaga(deps, reg, entrega) {
-  const dirE = dirEntrega(reg.raiz, entrega);
-  const eventos = deps.lerDiarioEstrito(dirE);
+  // GM-37 T9 (REQ-PAR-1): o diário é o da raiz PRINCIPAL do clone da vaga (se `reg.raiz` for um checkout secundário, o diário de lá está vazio e a vaga fecharia com task em voo);
+  // o plano é o do checkout da entrega (`dirDoPlano`). Sem saber qual é a raiz principal, ou com um dos dois planos ilegível, recusa: nunca vira lista vazia.
+  const recusa = (motivo) => new deps.Falha('diario_ilegivel', `o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo (${motivo})`);
+  // 1 s por git (e não os 5 s do padrão): a soma, com o git travado, cabe nos prazos de quem chama; o prazo volta ao padrão
+  definirPrazoGit(1000);
+  let wt;
+  let onde = null;
+  try {
+    wt = worktreesDe(reg.raiz);
+    if (wt.ok) onde = dirDoPlano(wt.principal.caminho, entrega);
+  } finally { definirPrazoGit(); }
+  if (!wt.ok) throw recusa(wt.motivo);
+  const principal = wt.principal.caminho;
+  deps.avisoPlano = onde.aviso; // o aviso do checkout sai na resposta do fechar e na recusa por task em voo
+  if (onde.motivo === 'plano_ilegivel') throw recusa(onde.aviso);
+  const dirE = dirEntrega(principal, entrega);
+  // o aviso do checkout vai em TODA recusa de daqui em diante (diário, plano, tasks), não só na de task em voo
+  const comAviso = (msg) => `${msg}${onde.aviso == null ? '' : ` (${onde.aviso})`}`;
+  let eventos;
+  try { eventos = deps.lerDiarioEstrito(dirE); } catch (e) {
+    if (e instanceof deps.Falha) throw new deps.Falha(e.erro, comAviso(e.message)); // o diário só recusa com `diario_ilegivel`, sem extra e com o rc padrão
+    throw e;
+  }
   let plano;
   try {
-    plano = JSON.parse(readFileSync(`${dirE}/plano.json`, 'utf8'));
+    plano = JSON.parse(readFileSync(`${onde.dir}/plano.json`, 'utf8'));
   } catch (e) {
     if (e.code === 'ENOENT' && eventos.length === 0) return [];
-    throw new deps.Falha('diario_ilegivel', 'o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo');
+    throw new deps.Falha('diario_ilegivel', comAviso('o plano ou o diário da entrega da vaga está ilegível: a vaga não fecha sem saber se há task em voo'));
   }
   const r = tasksEmVoo(plano, eventos);
-  if (!r.ok) throw new deps.Falha('diario_ilegivel', `o diário da entrega da vaga está ilegível (${r.motivo}): a vaga não fecha sem saber se há task em voo`);
+  if (!r.ok) throw new deps.Falha('diario_ilegivel', comAviso(`o diário da entrega da vaga está ilegível (${r.motivo}): a vaga não fecha sem saber se há task em voo`));
   return r.tasks;
 }
 
@@ -673,7 +695,7 @@ async function fechar(deps, apelido) {
   if (voo.length > 0) {
     const parada = entradas.length > 0 && entradas.every((a) => !viva(a));
     const dica = parada && entradas[0] !== undefined && ID_RE.test(entradas[0].id) ? `; a sessão está parada: claude attach ${entradas[0].id} para terminar a task` : '';
-    throw new Falha('task_em_voo', `a vaga tem task em voo (${voo.join(', ')}): ela não fecha${dica}`);
+    throw new Falha('task_em_voo', `a vaga tem task em voo (${voo.join(', ')}): ela não fecha${dica}${deps.avisoPlano == null ? '' : ` (${deps.avisoPlano})`}`);
   }
 
   const processos = [];
@@ -696,7 +718,7 @@ async function fechar(deps, apelido) {
   liberar(deps, dir, apelido, reserva);
   const id = posse !== null ? posse.id : (entradas[0]?.id ?? null);
   deps.gravar(c, null, 'vaga.fechada', { apelido, id });
-  return { ok: true, apelido, id };
+  return { ok: true, apelido, id, ...(deps.avisoPlano == null ? {} : { aviso_plano: deps.avisoPlano }) };
 }
 
 /** A regente morreu: o processo dela sumiu (ou é outro) e a sessão dela não aparece com `pid` em `claude agents --all`. Não deu para ler ⇒ viva. */

@@ -62,7 +62,7 @@ function montar(destino, plugin) {
   for (let n = 1; n <= 7; n++) {
     const t = `T${n}`;
     loop('abrir', t); loop('iniciar', t, 'implementador');
-    const wt = join(dest, '.harness', 'worktrees', t);
+    const wt = [join(dest, '.harness', 'worktrees', 'GM-99', t), join(dest, '.harness', 'worktrees', t)].find((p) => existsSync(p));
     writeFileSync(join(wt, 'src', `t${n}.mjs`), `export const t${n} = ${n};\n`);
     git(wt, 'add', `src/t${n}.mjs`); git(wt, 'commit', '-q', '-m', `feat(GM-99): ${t}`);
     loop('concluir', t); loop('iniciar', t, 'revisor'); loop('veredito', t, 'APROVADO', '1', '0', '0'); loop('integrar', t);

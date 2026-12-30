@@ -8,7 +8,7 @@ import { join, dirname } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { slotsDaCapacidade } from '../scripts/loop.mjs';
 import * as diario from '../dist/diario.js';
-import { SCRIPT, GITIGNORE_RAIZ, novoTmp, g, CONFIG_PADRAO, planoDe, HOST_TESTE, CAPACIDADE_PADRAO, ambiente, tmpDaTask, semEfeito, grava, semDono } from './_loop-cli-helpers.mjs';
+import { SCRIPT, GITIGNORE_RAIZ, PASTA_DO_ABRIR, novoTmp, g, CONFIG_PADRAO, planoDe, HOST_TESTE, CAPACIDADE_PADRAO, ambiente, tmpDaTask, semEfeito, grava, semDono } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('.gitignore da raiz', () => {
   test('gitignore-da-raiz-ignora-worktrees', () => {
@@ -145,7 +145,7 @@ describe('abrir', () => {
 
   test('abrir-worktree-com-outra-caixa-recusa', () => {
     const amb = ambiente();
-    mkdirSync(join(amb.dir, '.harness', 'worktrees', 't1'), { recursive: true });
+    mkdirSync(PASTA_DO_ABRIR(amb.dir, 'GM-10', 't1'), { recursive: true });
     const r = amb.cli(['abrir', 'T1']);
     assert.equal(r.rc, 1);
     assert.match(r.j.erro, /worktree_existe/);

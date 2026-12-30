@@ -12,8 +12,8 @@
  */
 import { createHash } from 'node:crypto';
 import { execFileSync } from 'node:child_process';
-import { lstatSync, readFileSync, unlinkSync } from 'node:fs';
-import { dirname, join } from 'node:path';
+import { lstatSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { RECURSO_RE } from './suites.mjs';
 
@@ -155,6 +155,9 @@ const marcaValida = (m, projeto, recurso) => m !== null && typeof m === 'object'
   && typeof m.arquivo === 'string' && m.arquivo !== '' && typeof m.raiz === 'string' && m.raiz.startsWith('/') && typeof m.sha256 === 'string' && SHA_RE.test(m.sha256)
   && Number.isInteger(m.pid) && m.pid > 0 && typeof m.inicio === 'string' && m.inicio !== '';
 
+/** O dono da trava: `{ pid inteiro > 0, inicio texto }` (`undefined`, `null`, texto, número e lista não têm `pid`). */
+const travaValida = (v) => Number.isInteger(v?.pid) && v.pid > 0 && typeof v.inicio === 'string';
+
 /** Impressão do que está no caminho agora: sha256 dos bytes (arquivo comum) ou a identidade do que não é; `null` = não há nada. */
 export function impressao(arq) {
   try {
@@ -192,14 +195,78 @@ export function euMesmo() {
   return p.estado === 'vivo' ? { pid: process.pid, inicio: p.inicio } : null;
 }
 
-/** Tira a marca SÓ se o que está lá ainda é o que foi lido. `true` = tirou ou já não havia; `false` = outro a trocou, fica. Erro de disco sobe. */
-export function retirarMarca(arq, impressaoLida) {
-  const agora = impressao(arq);
-  if (agora === null) return true;
-  if (agora !== impressaoLida) return false;
-  unlinkSync(arq);
-  return true;
+const GERACOES_DA_TRAVA = 50; // voltas que a trava dá relendo as gerações antes de devolver "em uso" (quem chama relê a marca)
+const quieto = (f) => { try { f(); } catch (e) { if (e?.code !== 'ENOENT') throw e; } };
+
+/**
+ * Trava da retirada de uma marca de gate morto, por geração (GM-37 T1, REQ-GAT-1). Quem vai tirar a marca cria ANTES, por `criarExclusivo`, o arquivo
+ * `<marca>.trava.<sha da impressão lida>.<n>` com `{ pid, inicio }`; só o dono da trava confere a impressão e apaga, de modo que dois gates nunca decidem sobre a mesma
+ * marca ao mesmo tempo. Trava de dono vivo: `{ pid }` (em uso). De dono morto: cria a geração seguinte. O nome não termina em `.json`: não é marca.
+ * Nunca renomear a marca e devolvê-la: no intervalo a marca viva de outro gate não está no disco e um 3º processo mede junto (falha 10 de 10 com 3 processos).
+ * Devolve `{ pid }` (em uso), `{ ausente: true }` (a marca já não existe: nada a tirar) ou `{ retirar(), soltar() }`; `soltar` sai DEPOIS de `retirar`.
+ * Sem `eu` legível a trava grava um início que ninguém confirma: vale como trava de dono morto (volta ao que havia antes, sem a proteção).
+ * Trava ilegível não se supõe morta: devolve `{ pid: 0 }` (quem chama recusa e aponta `recurso limpar`). Só o `recurso limpar` passa `ilegivelComoMorta`: ele a trata como a de dono morto e cria a geração seguinte,
+ * sem apagar nada pelo nome (apagar depois de ler apagaria a trava viva que outro `limpar` pôs no intervalo); a criação continua exclusiva e a `soltar` limpa todas. `conferir()` diz se a marca ainda é a lida (com a trava já na mão).
+ */
+export function tomarTrava(arq, impressaoLida, eu = euMesmo(), { ilegivelComoMorta = false } = {}) {
+  if (impressao(arq) === null) return { ausente: true };
+  const dono = eu ?? { pid: process.pid, inicio: 'desconhecido' };
+  const pasta = dirname(arq);
+  const pre = `${basename(arq)}.trava.${sha256(String(impressaoLida)).slice(0, 16)}.`;
+  const geracoes = () => readdirSync(pasta).filter((f) => f.startsWith(pre) && /^[0-9]+$/.test(f.slice(pre.length))).map((f) => Number(f.slice(pre.length))).sort((x, y) => x - y);
+  const caminho = (n) => join(pasta, `${pre}${n}`);
+  for (let volta = 0; volta < GERACOES_DA_TRAVA; volta++) {
+    const n = geracoes().at(-1) ?? 0;
+    if (n > 0) {
+      const l = vaga.lerArquivo(caminho(n));
+      if (!l.ok && l.motivo === 'ausente') continue; // saiu entre a listagem e a leitura: lista de novo
+      // JSON que não tem a forma `{ pid inteiro > 0, inicio texto }` (`{}`, `[]`, `"lixo"`, `{"pid":0}`) também é ilegível: não vale como dono vivo e não prende o `limpar`
+      const legivel = travaValida(l.valor); // sem `valor` (a leitura falhou) não é legível
+      if (!legivel && !ilegivelComoMorta) return { pid: 0 }; // trava ilegível não se supõe morta: fica como em uso, sem pid
+      if (legivel && donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };
+    }
+    if (vaga.criarExclusivo(caminho(n + 1), dono)) {
+      return {
+        conferir() { return impressao(arq) === impressaoLida; },
+        retirar() {
+          const agora = impressao(arq);
+          if (agora === null) return true;
+          if (agora !== impressaoLida) return false;
+          quieto(() => unlinkSync(arq));
+          return true;
+        },
+        soltar() { for (const g of geracoes()) quieto(() => unlinkSync(caminho(g))); },
+      };
+    }
+  }
+  return { pid: 0 };
 }
+
+/**
+ * Tira a marca SÓ se o que está lá ainda é o que foi lido, sob a trava por geração. `true` = tirou ou já não havia; `false` = outro a trocou, fica;
+ * `{ pid }` = em uso: outro gate vivo tem a trava (ou ela está ilegível: pid 0) e a marca fica (nunca é `true`: quem chama compara com `=== true`). Erro de disco sobe.
+ * As travas só saem depois de a retirada responder (`true` ou `false`); erro de disco as deixa, e elas valem como de dono morto quando o processo sai: apagar todas
+ * voltaria a geração a 1 com outro gate medindo.
+ */
+export function retirarMarca(arq, impressaoLida, eu = euMesmo(), opcoes = {}) {
+  const t = tomarTrava(arq, impressaoLida, eu, opcoes);
+  if (t.ausente === true) return true;
+  if (t.retirar === undefined) return { pid: t.pid };
+  const r = t.retirar();
+  t.soltar();
+  return r;
+}
+
+/** O aviso de uma retirada que não devolveu `true` (`false`: outro gate trocou a marca; `{ pid }`: a retirada está com outro gate ou a trava está ilegível), ou `null` se a marca saiu. */
+export const avisoDaRetirada = (saiu, recurso) => {
+  if (saiu === true) return null;
+  return saiu === false ? `a marca do recurso ${um(recurso)} foi trocada por outro gate e fica` : `a marca do recurso ${um(recurso)} fica: a retirada ${emUsoPor(saiu.pid, recurso)}`;
+};
+
+/** Quem segura a retirada, para a mensagem: o gate vivo, ou (pid 0) a trava ilegível, com a saída oficial. */
+export const emUsoPor = (pid, recurso) => (pid > 0
+  ? `está em uso pelo gate de pid ${pid}`
+  : `está com a trava da retirada ilegível (arquivo .trava. ao lado da marca, na pasta de estado); ${apontaLimpar(recurso)}`);
 
 /** Cria a marca de forma exclusiva. `true` = é minha; `false` = já existe (alguém chegou antes). */
 export function criarMarca(arq, marca) {
@@ -256,7 +323,7 @@ export async function rodarRestauro({ recurso, comando, conferir, cwd, rodar, pr
 
 /** O erro de gate vivo: `avaliar` o lança, o `integrar` de hoje o grava como `gate_erro`, sem merge, com a task ainda aprovada. Sem caminho de clone. */
 export function recursoEmUso(recurso, pid) {
-  const e = new Error(`recurso_em_uso: o recurso ${um(recurso)} está em uso pelo gate de pid ${pid}; não foi restaurado nem medido; a task segue aprovada, repita depois`);
+  const e = new Error(`recurso_em_uso: o recurso ${um(recurso)} ${emUsoPor(pid, recurso)}; não foi restaurado nem medido; a task segue aprovada, repita depois`);
   e.codigo = 'recurso_em_uso';
   e.recurso = recurso;
   e.pid = pid;
@@ -282,7 +349,10 @@ export async function prepararRecurso({ recurso, projeto, dir, eu, raizAtual, ro
     if (!r.ok) return { ok: false, motivo: `${r.motivo}${r.sumido ? `; ${apontaLimpar(recurso)}` : ''}` };
     restaurado = true;
     // `false` = outro gate trocou a marca durante o restauro (tomou o recurso): quem deu alguém como morto relê e decide de novo, nunca segue com a marca viva dele
-    if (retirarMarca(arqMarca(dir, projeto, recurso), l.impressao)) return { ok: true, restaurado: true };
+    const tirou = retirarMarca(arqMarca(dir, projeto, recurso), l.impressao, eu);
+    if (tirou === true) return { ok: true, restaurado: true };
+    // `{ pid }` = outro gate vivo tem a trava da retirada: ele tira a marca e mede; este não segue
+    if (tirou !== false) throw recursoEmUso(recurso, tirou.pid);
   }
   return { ok: false, motivo: `o recurso ${recurso} está disputado: a marca mudou ${VOLTAS_DA_MARCA} vezes seguidas durante o restauro` };
 }
