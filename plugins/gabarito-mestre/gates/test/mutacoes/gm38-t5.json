@@ -1,0 +1,282 @@
+[
+  {
+    "nome": "T5a_volta_ao_readFileSync",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "bruto = await lerEntrada();",
+    "para": "bruto = readFileSync(0, 'utf8');",
+    "teste": "node --test --test-name-pattern=cena-3 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5b_prazo_conta_da_partida",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      partes.push(d);\n      armar();",
+    "para": "      partes.push(d);",
+    "teste": "node --test --test-name-pattern=cena-6 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5c_decide_sem_a_volta_do_laco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      setImmediate(() => {\n        if (partes.length",
+    "para": "      ((f) => f())(() => {\n        if (partes.length",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5d_json_completo_sem_fim_vira_estouro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "terminar(ehJson(texto) ? texto : null);",
+    "para": "terminar(null);",
+    "teste": "node --test --test-name-pattern=cena-3 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5e_estouro_grava_no_diario",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    emitir(negar(MSG_ESTOURO));",
+    "para": "    append(dirEntrega(process.env.CLAUDE_PROJECT_DIR, 'GM-9'), 's-x', { ts: new Date().toISOString(), autor: 'x', sessao: 's-x', agente: 'orquestrador', tipo: 'guarda.deny', dados: { motivo: 'excecao', erro: 'x' } });\n    emitir(negar(MSG_ESTOURO));",
+    "teste": "node --test --test-name-pattern=cena-11 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5f_volta_com_dado_nao_rearma",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (partes.length !== antes) return;",
+    "para": "",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5g_constante_da_d3_em_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const NO_ESTOURO = 'nega'",
+    "para": "const NO_ESTOURO = 'avisa'",
+    "teste": "node --test --test-name-pattern=cena-4 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5h_metade_tratada_como_fechada",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "terminar(ehJson(texto) ? texto : null);",
+    "para": "terminar(texto);",
+    "teste": "node --test --test-name-pattern=cena-4 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5i_entrada_aberta_segura_o_processo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      entrada.pause();",
+    "para": "",
+    "teste": "node --test --test-name-pattern=cena-4 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5j_prazo_de_1_s",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const OCIOSO_MS = 2000;",
+    "para": "const OCIOSO_MS = 1000;",
+    "teste": "node --test --test-name-pattern=cena-6 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5k_prazo_de_3_s",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "const OCIOSO_MS = 2000;",
+    "para": "const OCIOSO_MS = 3000;",
+    "teste": "node --test --test-name-pattern=cena-5 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5l_prazo_segue_armado_depois_do_fim",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      clearTimeout(prazo);\n      entrada.pause();",
+    "para": "      entrada.pause();",
+    "teste": "node --test --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5m_prazo_antigo_nao_sai_ao_rearmar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      clearTimeout(prazo);\n      prazo = setTimeout",
+    "para": "      prazo = setTimeout",
+    "teste": "node --test --test-name-pattern=cena-6 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5n_prazo_segue_armado_depois_do_erro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      clearTimeout(prazo);\n      recusar(e);",
+    "para": "      recusar(e);",
+    "teste": "node --test --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5o_erro_de_leitura_calado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      recusar(e);",
+    "para": "",
+    "teste": "node --test --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5p_causa_do_estouro_sem_stderr",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    process.stderr.write(`gabarito-mestre: ${MSG_ESTOURO}\\n`);",
+    "para": "",
+    "teste": "node --test --test-name-pattern=cena-10 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5q_nada_lido_nao_arma_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    });\n    armar();\n  });",
+    "para": "    });\n  });",
+    "teste": "node --test --test-name-pattern=cena-5 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5r_pedaco_decodificado_sozinho",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "Buffer.concat(partes).toString('utf8')",
+    "para": "partes.map((p) => p.toString('utf8')).join('')",
+    "teste": "node --test --test-name-pattern=cena-1 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5s_avisa_e_nega",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (NO_ESTOURO === 'avisa') return aviso(",
+    "para": "if (NO_ESTOURO === 'avisa') aviso(",
+    "teste": "node --test --test-name-pattern=cena-11 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5u_fechamento_da_entrada_ignorado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    entrada.on('end', () => terminar(lido()));",
+    "para": "",
+    "teste": "node --test --test-name-pattern=cena-7 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5t_estouro_segue_para_a_classificacao",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    emitir(negar(MSG_ESTOURO));\n    return;",
+    "para": "    emitir(negar(MSG_ESTOURO));",
+    "teste": "node --test --test-name-pattern=cena-4 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R2a_espera_dois_prazos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "        const texto = lido();\n",
+    "para": "        if (!entrada.jaVenceu) { entrada.jaVenceu = true; armar(); return; }\n        const texto = lido();\n",
+    "teste": "node --test --test-name-pattern=cena-3 --test-name-pattern=cena-4 --test-name-pattern=cena-5 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5v_espera_depois_do_fechamento",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "entrada.on('end', () => terminar(lido()));",
+    "para": "entrada.on('end', () => setTimeout(() => terminar(lido()), 1500));",
+    "teste": "node --test --test-name-pattern=cena-7 --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5w_espera_depois_do_erro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      recusar(e);",
+    "para": "      setTimeout(() => recusar(e), 1500);",
+    "teste": "node --test --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5x_prazo_cresce_a_cada_pedaco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "prazo = setTimeout(vencer, OCIOSO_MS);",
+    "para": "prazo = setTimeout(vencer, OCIOSO_MS * (partes.length || 1));",
+    "teste": "node --test --test-name-pattern=cena-6 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R3e_dois_prazos_so_com_2_ou_mais_pedacos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "        const texto = lido();\n",
+    "para": "        if (partes.length > 1 && !entrada.jaVenceu) { entrada.jaVenceu = true; armar(); return; }\n        const texto = lido();\n",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R3f_presa_com_2_ou_mais_pedacos_sem_fechar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      const antes = partes.length;\n",
+    "para": "      const antes = Math.min(partes.length, 1);\n",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5y_presa_so_com_3_ou_mais_pedacos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      const antes = partes.length;\n",
+    "para": "      const antes = Math.min(partes.length, 2);\n",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5z_decide_cedo_com_2_ou_mais_pedacos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      partes.push(d);\n      armar();",
+    "para": "      partes.push(d);\n      armar();\n      if (partes.length > 1 && ehJson(lido())) terminar(lido());",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5aa_cortada_em_pedacos_que_fecha_vira_estouro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "entrada.on('end', () => terminar(lido()));",
+    "para": "entrada.on('end', () => terminar(partes.length > 1 && !ehJson(lido()) ? null : lido()));",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ab_erro_depois_de_dado_decide_pelo_lido",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      recusar(e);",
+    "para": "      if (partes.length > 0) terminar(lido()); else recusar(e);",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ac_erro_depois_de_dado_cala_ate_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      clearTimeout(prazo);\n      recusar(e);",
+    "para": "      if (partes.length > 0) return;\n      clearTimeout(prazo);\n      recusar(e);",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ad_volta_do_laco_so_antes_do_1o_pedaco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "setImmediate(() => {",
+    "para": "(antes > 0 ? (f) => f() : setImmediate)(() => {",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ae_dado_na_volta_so_vale_antes_do_1o_pedaco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (partes.length !== antes) return;",
+    "para": "if (partes.length !== antes && antes === 0) return;",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5af_volta_com_dado_arma_prazo_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (partes.length !== antes) return;",
+    "para": "if (partes.length !== antes) return armar();",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

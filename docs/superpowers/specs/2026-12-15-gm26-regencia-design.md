@@ -99,7 +99,7 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 | CLI, sem modelo | Próxima ação, escopo, gate, trava, vaga, espera vencida |
 | Orquestrador, registra `desvio` | Ordem de despacho, modelo por papel, repetir teste instável, dividir trabalho, conflito mecânico |
 | Sombra | Dúvida técnica, emenda, liberação de teto, aprovação de spec e plano já revisados, MINOR para o backlog |
-| **Dono** | Regra de negócio sem fonte; custo novo; credencial e segurança; produção fora da política; apagar dado sem volta; a Sombra respondeu `fora_da_regra`; teto esgotado depois da Sombra; o mesmo comando do harness falhou 2 vezes sem saída técnica |
+| **Dono** | Regra de negócio sem fonte; custo novo; credencial e segurança; produção fora da política; apagar dado sem volta; a Sombra respondeu `fora_da_regra`; o 5º teto da mesma task, ou teto que a Sombra recusou sem saída (REQ-TET-4); o mesmo comando do harness falhou 2 vezes sem saída técnica |
 
 - **D5. Spec filha pode ser aprovada pela Sombra** (REQ-REG-11). Só com `sombra.aprova_spec: true` em `origin/HEAD`, review adversarial APROVADO do mesmo sha256 e zero BLOCKER e MAJOR aberto. Quem redigiu não revisa, e quem revisou não aprova. O padrão do produto é `false`. No Projeto piloto fica ligado, por ordem do dono de 2026-12-14. A spec guarda-chuva continua com o dono: é nela que ele dá o rumo.
 - **D6. Na dúvida, o dono da task está vivo.** Sem prova de morte, ninguém reabre; a única exceção é a confirmação do dono prevista no REQ-DNO-1. O custo é uma espera; o erro contrário põe dois implementadores na mesma worktree.
@@ -200,9 +200,9 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 **REQ-SOM-1** Sombra sem beco (#79 #85 #100 #101). REQ em item de lista é reconhecido. `registrar` recusa liberação sem `libera` booleano, e o prompt diz que o campo é obrigatório. Liberação de teto não exige o texto do REQ. `abrir` avisa quando um REQ do plano não tem parágrafo na spec.
 - Recusa de `perguntar` por falta do REQ refaz a pergunta com o título, a descrição e o aceite da task, **sem** buscar os REQs, porque buscá-los de novo falharia igual. Se a segunda também falhar, o item vai ao dono uma vez, na categoria "comando falhou 2 vezes" da D4, e a oferta encerra. Descrição e aceite são campos opcionais da task no `plano.json` (`descricao` e `aceite`); sem eles, a pergunta leva o que o plano tem.
 
-**REQ-TET-1** Teto sem beco (#132, itens 1 e 2). O teto continua liberado só pela Sombra ou pelo dono; o orquestrador nunca libera.
+**REQ-TET-1** Teto sem beco (#132, itens 1 e 2). O teto continua liberado só pela Sombra ou pelo dono; o orquestrador nunca libera. Quem decide em cada teto é o REQ-TET-4.
 - **Recusa da Sombra.** Com `sombra.julga_emendas` ligada e nenhuma proposta aberta da task, o `proxima` traz a saída de cada task recusada, em qualquer ação: o comando para propor a emenda que a recusa pede. Vale 1 vez por teto. Aprovada a emenda, a Sombra é perguntada de novo. A recusa nunca libera, e a task segue no lote do dono até lá.
-- Sem saída, a task é do dono, como hoje: outro freio, `julga_emendas` desligada, ou âncora em que o orquestrador já não pode propor.
+- Sem saída, a task é do dono, como hoje: `julga_emendas` desligada, âncora em que o orquestrador já não pode propor, ou um dos freios do REQ-TET-4.
 - **Só MINOR.** REPROVADO sem BLOCKER nem MAJOR não vale da rodada 2 em diante: o CLI recusa sem gravar, e o revisor, nunca o orquestrador, aprova com os MINOR no backlog ou reclassifica o achado. A mensagem traz as duas saídas e lembra que falta de prova, mutação viva e suíte que não roda são achado grave, não MINOR. Na rodada 1 segue aceito.
 - Dado teto com 1 BLOCKER, recusa da Sombra e nenhuma emenda, quando roda `proxima`, então `liberacao` traz `oferecer: false` e a saída. Dado a emenda aprovada e a Sombra com `libera: true`, então a task volta a `pendente` sem comando do dono.
 
@@ -216,7 +216,25 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 - Aparece quando houve reprovação em ciclo anterior: no `proxima`, no item do painel que traz o botão de liberar, na atenção do painel até a task ser integrada, na resposta do liberar e no brief da Sombra. No primeiro teto não aparece, porque repetiria a rodada.
 - É só informação. Não muda quem libera nem quando: a D-G17 do dono segue valendo, sem limite numérico de liberações. O total não entra no texto fixo da pergunta à Sombra, então decisão já registrada continua válida.
 - Dado 2 reprovações, a liberação do dono e mais 2, quando roda `proxima`, então a oferta traz 4. Dado 6 ciclos com progresso medido, então a Sombra segue podendo liberar.
-- Fora daqui, na #135: a ação própria `replanejar` e a marca `tardio` no achado novo em trecho antigo.
+- A ação `replanejar` é o REQ-TET-4 (2.9.2). Fora daqui, na #135: dividir a task como saída do replanejar, e a marca `tardio` no achado novo em trecho antigo.
+
+**REQ-TET-4** Replanejar e teto de vida (#132, #135; D1 do dono, 2026-12-30). Com `sombra.libera_teto` ligado em `origin`, o dono só recebe um teto quando a decisão é dele. Vale a 1ª linha que casar:
+
+| Condição | Quem decide |
+|---|---|
+| 5º teto da vida da task, ou depois | Dono, com reprovações, tetos e abordagens tentadas em 1 linha |
+| A Sombra falhou 2 vezes na pergunta, respondeu `fora_da_regra`, ou recusou sem saída | Dono, como antes |
+| 3º ou 4º teto da vida; ou gasto acima do limite do REQ-SOM-2; ou 2 abordagens novas sem convergir | Sombra, em modo `replanejar` |
+| O resto | Sombra, como antes |
+
+- "Teto da vida" conta as vezes em que a task chegou ao teto. Liberação, retomada e volta de fora não zeram.
+- No modo `replanejar` a Sombra recebe os achados BLOCKER e MAJOR de todos os ciclos da task que ainda têm review legível (os ausentes são ditos), o total de reprovações e as abordagens já tentadas. Só libera com abordagem nova escrita, mesmo com progresso medido; liberação sem ela é recusada sem gravar. Pode recusar pedindo emenda do aceite ou adiar com fonte, como já podia: recusada, a task fica no teto, sem despacho, com a saída do REQ-TET-1.
+- BLOCKER de segurança ou de perda de dado não se resolve afrouxando o aceite: o brief do replanejar diz isso.
+- O número 5 é 1 acima do máximo já visto (4 tetos, em 2 de 88 tasks). Limita o gasto do erro: nenhum sinal medido separa a task que converge da que não converge (1º teto 77 %, 2º 63 %, 3º 57 %).
+- Com a flag desligada, todo teto segue com o dono. Nenhum tipo novo de evento.
+- Dado um teto com orçamento estourado só pela noite parada, quando roda `proxima`, então a Sombra é perguntada e o lote do dono vem vazio. Dado o 3º teto, então a oferta vem em modo `replanejar`. Dado o 5º, então a task vai ao lote do dono com o histórico.
+- Limite desta versão: dividir a task não é saída do replanejar. Depende de mudar o plano por comando (REQ-PLN-1, 2.9.3); até lá, se a Sombra concluir que a saída é dividir, recusa dizendo isso e a task vai ao dono.
+- Fora daqui: trocar o modelo do implementador como saída; a marca `tardio`; responder "sim" em texto comum.
 
 **REQ-ONB-1** O planejamento fica no próprio repositório, sem pergunta (F39). O padrão é `fluxo.ferramenta: "arquivos"` com `mcp: null`, gravado como fato e mostrado na prévia.
 - Conector, da conta ou do `.mcp.json`, não prova que o projeto usa a ferramenta: nunca é adotado, nem vira pergunta ou padrão.
@@ -297,6 +315,18 @@ A B inclui a A: com o executor `subagent`, a orquestradora conduz a entrega filh
 **REQ-GRD-1** Leitura não pergunta (#94 #111). `git remote`, `git remote -v` e `git remote get-url` passam. `add`, `set-url`, `remove` e fetch por caminho seguem perguntando; a mensagem indica o comando do CLI que resolve.
 
 **REQ-GRD-2** `ask` visível (#111 #114). Todo `guarda.ask` de sessão com loop aparece em "só você decide", com sessão, alvo e idade, e some quando a chamada é resolvida. A fonte do estado é `waitingFor` em `claude agents --json` (F28): a pergunta some quando a sessão sai de `waiting`.
+
+**REQ-GIT-1** O git de 10 hooks tem prazo. No Stop, no `/responder`, no `/aprovar`, no `/liberar`, no `/emenda`, no `/encerrar`, no `/cortar`, no `/adiar`, no `/reabrir` e no `/reabrir-entrega`, toda chamada de git cabe num orçamento do processo, menor que o prazo do hook: 4 s no Stop (hook de 5 s) e 8 s nos outros (hooks de 10 s). O config de `origin/HEAD` é lido 1 vez por processo; leitura que falhou não fica guardada.
+- O prazo muda o tempo e a mensagem, nunca o que o comando decide. Onde o hook ficava preso numa leitura sem a qual não sabe responder (a raiz do repositório, a branch, o config de `origin/HEAD`), o prazo vencido não é "ausente" nem "sem branch": ele responde com a causa ("o git não respondeu em N s: repita") e não age; o Stop diz a causa em `systemMessage`, sem bloquear, e o comando do dono recusa, sem gravar.
+- Onde o hook já respondia, segue respondendo o mesmo: a procura do checkout da entrega (a lista de checkouts e as datas dos planos) lenta ou parada continua valendo a raiz, com aviso, como no REQ-PAR-1, e o comando age por ela; o Stop que não precisa da lista não ganha aviso.
+- Fora dos hooks: o config de `origin/HEAD` tem prazo de 5 s por chamada; o resto do git do CLI do loop segue sem prazo, como antes (rebase e merge podem demorar).
+- Dado só o `git for-each-ref` parado, ou só o `rev-parse`, quando o Stop roda, então ele sai em até 4,5 s dizendo a causa. Dado 0,8 s em todo git e config em `origin`, quando o `/responder` recusa, então termina em até 9 s.
+- No `/encerrar`, entrada de `.git/worktrees` sem `gitdir` (pasta que sobrou) ou que não é pasta conta como ausente, e só outro erro de leitura conta como ilegível: com a base reescrita, a sobra não impede o encerrar.
+- Fora daqui, sem prazo nesta versão: o `/gabarito` (pausa), o cartão de sessão, o relógio e o registro de uso de subagent. A guarda já tem prazo próprio no git dela.
+
+**REQ-GRD-7** A guarda lê a entrada sem ficar presa. A leitura da entrada do hook é por eventos e não tem relógio contado da partida: o prazo, de 2 s, conta o tempo sem dado novo, e recomeça a cada pedaço lido. Ao vencer, a guarda atende antes o que chegou enquanto o processo esteve sem CPU; se chegou dado, o prazo recomeça; se o que já leu é um JSON completo, decide como se a entrada tivesse fechado. Se nem isso há (a entrada parou no meio, ou não veio, e passaram 2 s sem dado novo), a guarda nega a chamada, com o motivo e o pedido de repetir, e não grava no diário. (D3: proposta, à espera do dono.) Máquina carregada ou processo parado não muda a decisão de uma entrada já entregue. Entrada lida ⇒ a mesma decisão de antes, byte a byte. Entrada que fecha vazia, cortada ou que não é JSON segue como antes (aviso, sem decisão).
+- Se o `claude` deixa passar ou barra a chamada quando o hook vence o prazo é medição da 2.9.2 (M9); o texto público diz o resultado, inclusive "não medido".
+- Fora daqui: os outros scripts que leem a entrada com leitura que bloqueia (Stop, cartão, relógio, uso e os comandos do dono).
 
 **REQ-GRD-3** Pausa pelo CLI (#119 #118). `pausa.mjs pausar|retomar` grava motivo e autor, e o autor gravado pelo CLI é sempre `orquestrador`. `dono` só sai do mod ou de hook de prompt humano.
 - O CLI só desfaz pausa de autor `orquestrador`. Arquivo do dono, sem autor, ilegível ou de versão antiga conta como do dono, e só ele desfaz.
@@ -429,6 +459,15 @@ A ordem mudou em 2026-12-26, por decisão do dono, depois de medir o tempo parad
 
 **REQ-REG-7** Review de entrega registrado (#116). `veredito-entrega APROVADO|REPROVADO` grava sha, rodada e achados. Sem aprovação do sha final, a filha não fica `pronta` e `entrega.mjs decidir` não libera a PR. Projeto existente recebe aviso por uma versão antes de virar bloqueio. Forma: `loop.mjs veredito-entrega APROVADO|REPROVADO --sha <sha> --rodada <n> --blocker <n> --major <n> --relatorio <arquivo>`, com o sha igual ao HEAD da branch da entrega. Grava o tipo novo `veredito.entrega`. Na 2.9.0 a falta do APROVADO só avisa em toda entrega; o bloqueio vem na versão seguinte. O comando não prova quem fez o review: essa ligação é do REQ-REG-11.
 
+**REQ-ENT-3** O `executar` confere o plano, o código e a raiz. O deploy roda no checkout principal. Quando a decisão é `subir`, e antes de gravar ou rodar qualquer coisa, o `executar` faz 3 perguntas, e só roda com "sim" nas três; a da branch da raiz vem primeiro, porque a saída das outras pode mandar fazer merge na raiz. Entrega já entregue segue respondendo `entregue`, sem pergunta nenhuma. (D4: proposta, à espera do dono.)
+- **O plano que vou usar é o que o `decidir` leria?** Usa a mesma escolha do `decidir` (REQ-PAR-1). Se ela escolhe o plano de outro checkout e ele difere, em bytes, do da raiz ⇒ recusa `plano_divergente`. Se a escolha não pôde ser feita (git que não respondeu, plano ilegível) ⇒ recusa `plano_nao_conferido`, e diz que é para repetir. Se ela escolhe o da raiz, segue, com o aviso que o `decidir` daria.
+- **O código da raiz contém o da entrega?** Se a entrega está no principal, sim. Se está em um ou mais checkouts secundários, a ponta de cada um tem de estar contida no HEAD da raiz; senão recusa `entrega_fora_da_raiz`, dizendo qual e a saída em 1 comando: fazer o merge; ou, se a entrega entrou por squash, rebase ou cherry-pick, ou se o checkout é um experimento que não será mesclado, remover esse checkout; e repetir. Git que não respondeu ⇒ recusa. Sem nenhum checkout da entrega não há o que comparar: vale a prova de antes, o `registro.md` commitado na raiz.
+- **A raiz está fora da branch de outra entrega?** Raiz na branch que carrega o id de outra entrega ⇒ recusa `raiz_em_outra_entrega`, com a branch e a saída (ir para a base): o código dela iria junto, mesmo com as 2 primeiras respostas sim. A base é conferida antes e nunca conta como outra entrega. Raiz na branch da própria entrega, na base, em branch sem id ou em HEAD solto passa.
+- A recusa por `registro.md` ausente, com a entrega num checkout secundário, diz o checkout e manda trazer a branch à raiz, em vez de mandar gerar o registro.
+- O `decidir` não muda.
+- Dado o plano fechado na raiz e uma task nova commitada no plano do checkout da entrega, quando roda `executar`, então recusa `plano_divergente` e nenhum comando roda. Dado a entrega num secundário e a raiz num commit que não a contém, então recusa `entrega_fora_da_raiz`. Dado a entrega A mesclada na base e a raiz na branch da entrega B, que contém a A, quando roda `executar` da A, então recusa `raiz_em_outra_entrega`. Dado a raiz com o plano mais novo e o checkout da entrega atrasado mas contido, então roda. Dado a entrega já entregue, com squash e o checkout aberto, então responde `entregue`.
+- Limite: arquivo não rastreado ou ignorado na raiz vai junto ao deploy; a branch de uma entrega nascida da branch de outra leva o código dela; com a entrega sem checkout e a raiz em branch sem id ou em HEAD solto, nada é comparado; task nova no plano do checkout da entrega ainda sem commit não barra (empate: vale o plano da raiz, com aviso).
+
 **REQ-REG-9** Painel da regência (#114). A sessão com a regência vê todas as filhas; a filha continua vendo a própria entrega. Abrir a filha mostra tasks, agentes e decisões. Estende o REQ-PNL-2 com fila, recursos e ordens.
 
 ```
@@ -477,6 +516,10 @@ Estados: ativo, AGUARDANDO, PAUSADO, permissão pedida, PAROU, pronta e sem leit
 - Dado um diário com parada de 3 h por teto, então a causa "teto" soma 3 h.
 - Fora daqui: a linha de fluxo no painel e o aviso de ociosidade (#134, itens 2 e 3).
 
+**REQ-APR-6** Lições na correção (#226). O item de despacho de uma correção leva as regras vigentes de destino `brief:correcao` e as de `brief:implementador`, sem repetir. `brief:revisor` não entra. Vale para os diários já gravados, sem evento novo. O doctor avisa quando um papel tem zero regras e outro tem alguma.
+- Dado aprendizados só com `brief:implementador`, quando o `proxima` despacha uma correção, então o item traz essas regras.
+- Fora daqui, na #227: teto de tamanho do brief, relevância, causa como chave e reincidência.
+
 ### GM-29 (2.10.0) — Escalar
 
 **REQ-ESP-2** Dependência entre entregas (#118). O plano aceita `deps_externas: [{entrega, task}]`. A task dependente só é liberada quando o commit integrado da outra entrega é **ancestral da base** desta.
@@ -495,11 +538,11 @@ Estados: ativo, AGUARDANDO, PAUSADO, permissão pedida, PAROU, pronta e sem leit
 
 **REQ-REG-8** Fila de publicação e numeração (#114). Filhas prontas publicam uma por vez: atualiza com a base, roda o gate, abre a PR, e a política de entrega atual decide o merge. `reservar <serie>` distribui números (decisões, carimbos de migration) sem colisão.
 
-**REQ-SOM-2** Freio de custo justo (#87). Substitui o fator de 3 vezes a mediana da D-G18, item 2 (D-G22 do dono, 2026-12-26); o resto da D-G18 e a D-G17 não mudam. O freio só decide quem libera a task no teto, a Sombra ou o dono.
-- A task vai ao dono quando gastou mais de 4,5 vezes o esperado para o tamanho dela. Esperado = mediana do tempo das tasks já integradas da entrega × raiz quadrada de (arquivos da task ÷ mediana de arquivos dessas mesmas tasks). Arquivos são os do plano, no mínimo 1. Sem task integrada com tempo medido, não há freio, e o `proxima` avisa.
-- O tempo é o mesmo de antes, do início ao fim de cada passada. Descontar espera, pausa, trava ou silêncio não mudou nenhuma contagem nos diários medidos (2026-12-26), então não entra. As mutações também não: o ganho foi de 2 casos em 94, e o núcleo teria de ler arquivo.
-- Dado a cena da #87 (37,4 min contra mediana de 5,1 min; 29 arquivos contra 8), então a Sombra é perguntada. Dado a PBI-47 T4 no 3º teto (221 min contra 24,7; 23 arquivos contra 9), então vai ao dono.
-- Medido em 2026-12-27: passar à Sombra a task acima deste limite não tem base (de 12 liberações do dono por orçamento, 6 terminaram sem novo teto, em 7 tasks; nenhum teto separa as que terminam). Segue com o dono; reavaliar na GM-29, com medição nova.
+**REQ-SOM-2** Freio de custo justo (#87). Substitui o fator de 3 vezes a mediana da D-G18, item 2 (D-G22 do dono, 2026-12-26); o resto da D-G18 e a D-G17 não mudam. O freio não manda mais a task ao dono: acima do limite, a Sombra decide em modo `replanejar` (REQ-TET-4).
+- A task passa do limite quando gastou mais de 4,5 vezes o esperado para o tamanho dela. Esperado = mediana do tempo das tasks já integradas da entrega × raiz quadrada de (arquivos da task ÷ mediana de arquivos dessas mesmas tasks). Arquivos são os do plano, no mínimo 1. Sem task integrada com tempo medido, não há freio, e o `proxima` avisa.
+- O tempo é o de cada passada, do início ao fim, menos a parte coberta por vão de mais de 60 min entre dois eventos seguidos do diário da entrega. Vale igual na task e nas integradas da mediana. Medido em 2026-12-30, em 109 tetos: o freio dispara 12 vezes, contra 13 sem o desconto, e 3 decisões mudam (2 tetos de quando o loop ficou parado à noite deixam de estourar; 1 passa a estourar, porque a mediana encolhe). Espera declarada e pausa não entram: a espera é de uma task ou recurso e, descontada só dela, não muda nenhuma decisão (descontada de todas, apaga trabalho real); a pausa, somada ao vão, também não muda nenhuma, e uma pausa sem retomada no diário zeraria as tasks seguintes. Limite: trabalho de mais de 60 min sem nenhum evento da entrega sai da conta. As mutações não entram: o ganho foi de 2 casos em 94, e o núcleo teria de ler arquivo.
+- Dado a cena da #87 (37,4 min contra mediana de 5,1 min; 29 arquivos contra 8), então a Sombra é perguntada. Dado a PBI-47 T4 no 3º teto (221 min contra 24,7; 23 arquivos contra 9), então a Sombra decide em modo `replanejar`. Dado um teto com 561 min, dos quais 403 num vão do diário, contra limite de 172, então não passa do limite; com 763 min e o mesmo vão, contra 337, passa.
+- Medido em 2026-12-30: o dono liberou todos os tetos que recebeu (32 de 32). Dos 13 tetos liberados com o limite de antes estourado (12 pelo dono), 8 terminaram sem novo teto. O limite não separa quem termina, com o dono ou sem ele. Por isso o freio deixa de escolher quem decide e passa a exigir abordagem nova (D1 do dono, 2026-12-30).
 
 **REQ-CTX-2** Leitor barato, como experimento (F20 a F22). Papel `gabarito-leitor`, em Haiku e só leitura: recebe pergunta e caminhos, devolve fatos com `arquivo:linha`. Cada chamada é independente. Serve a log de suíte, diário, transcript e varredura de vários arquivos.
 - Não serve a: edição, veredito de review, causa de defeito, decisão de arquitetura, segredo. Quem vai usar a linha para editar ou decidir confere no arquivo.
@@ -595,7 +638,7 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 | REQ-GRD-1 a 5 | #94, #111, #119, #120 |
 | REQ-TOK-1, REQ-FIL-1, REQ-SES-1 a 3, REQ-REL-1, REQ-PNL-2, REQ-CAP-5, REQ-ONB-1 | Sem issue: pedidos do dono de 2026-12-17 e medições F24 a F31 |
 | REQ-SOM-1 e 2 | #79, #85, #87, #100 (libera), #101 |
-| REQ-TET-1 a 3 | #135 (parcial), #132 (parcial: liberação pelo orquestrador com fonte não entra; ver REQ-TET-1) |
+| REQ-TET-1 a 4 | #135 (parcial: faltam dividir a task e a marca `tardio`), #132 (a liberação pelo orquestrador com fonte não entra; o que a motivava, a espera pelo dono, sai pelo REQ-TET-4) |
 | REQ-POU-1, REQ-PNL-1, REQ-MIU-1 | #91, #92 · #105 · #75, #84, #86, #97, #99 (sessão auxiliar), #165 |
 | REQ-PAR-1 a 3 | #78, #88, #108, #112 |
 | REQ-ESP-1 e 2 | #89, #118 |
@@ -607,5 +650,8 @@ Cada medida só é cobrada a partir da versão que entrega o requisito: tokens n
 | REQ-FLX-1 e 2 | #153 (parcial), #136 (parcial) |
 | REQ-MET-1 | #134 (parcial) |
 | REQ-DEL-1 (adiado) | #99, #191 |
+| REQ-GIT-1, REQ-GRD-7 | Sem issue: limites medidos na 2.9.1 |
+| REQ-APR-6 | #226 |
+| REQ-ENT-3 | Sem issue: limite medido na 2.9.1 |
 
 Três ajustes em relação ao que as issues pedem: a #99 pede liberar integridade por config, e a D3 resolve pelo CLI; a #92 pede encurtar a skill, e o F15 mostra que isso não basta; a #109 pode já estar dentro da regra, e o REQ-PLN-2 primeiro torna o motivo visível.

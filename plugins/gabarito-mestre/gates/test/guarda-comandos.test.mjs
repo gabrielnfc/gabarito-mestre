@@ -12,8 +12,9 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { createHash } from 'node:crypto';
-import { execFileSync } from 'node:child_process';
-import { montar, rodar, CONFIG } from './_adaptador-helpers.mjs';
+import { execFileSync, spawn } from 'node:child_process';
+import { montar, rodar, sessaoNova, CONFIG, GATES, GUARDA } from './_adaptador-helpers.mjs';
+import { semVaga } from '../dist/vaga.js';
 import { ESPEC_DO_CLI } from '../scripts/loop.mjs';
 import { segmentar, reconhecer } from '../dist/aneis.js';
 import { comandoDeEstado, negaLista } from '../dist/guarda.js';
@@ -61,6 +62,24 @@ before(() => {
 });
 
 const subst = (s) => s.replaceAll('{WTL}', WTL).replaceAll('{WT2}', WT2).replaceAll('{WT}', WT).replaceAll('{R}', repo);
+/** A mesma chamada de `rodar`, com o pai assíncrono: entrada de 600 KB passa do tamanho do cano, e o pai precisa seguir escrevendo enquanto a guarda lê (GM-38 T5). */
+function rodarGrande(raiz, tool_name, tool_input, extra = {}) {
+  const tmp = mkdtempSync(join(tmpdir(), 'gm-adapt-tmp-'));
+  const entrada = { tool_name, tool_input, permission_mode: 'default', session_id: sessaoNova(), cwd: raiz, ...extra };
+  return new Promise((resolver, recusar) => {
+    const p = spawn(process.execPath, [GUARDA], {
+      cwd: raiz,
+      stdio: ['pipe', 'pipe', 'inherit'],
+      env: { ...semVaga(process.env), CLAUDE_PROJECT_DIR: raiz, CLAUDE_PLUGIN_ROOT: join(GATES, '..'), TMPDIR: tmp, HOME: mkdtempSync(join(tmp, 'home-')) },
+    });
+    let stdout = '';
+    p.stdout.on('data', (d) => { stdout += d; });
+    p.on('error', recusar);
+    p.on('close', () => resolver({ decisao: stdout.trim() === '' ? undefined : JSON.parse(stdout).hookSpecificOutput?.permissionDecision }));
+    p.stdin.on('error', recusar);
+    p.stdin.end(JSON.stringify(entrada));
+  });
+}
 function rodarCaso(c) {
   if (!resultados.has(c.nome)) {
     const extra = { ...PAPEIS[c.papel], cwd: subst(c.cwd) };
@@ -199,7 +218,7 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     assert.equal(sel.filter((c) => c.esperado === 'ask' && c.nome.startsWith('orq-claude-')).length, 2);
   });
 
-  test('claude-retomar-por-forma: prefixo, pacote, pipe, here-string e aspas no nome, negados a subagent (2 papéis) e perguntados ao orquestrador, por Bash e por Monitor', () => {
+  test('claude-retomar-por-forma: prefixo, pacote, pipe, here-string e aspas no nome, negados a subagent (2 papéis) e perguntados ao orquestrador, por Bash e por Monitor', async () => {
     const sel = grupo(['claude-forma-'], { ramos: ['deny', 'ask'] });
     for (const f of ['timeout', 'exec', 'npx', 'pipe', 'here-string', 'env', 'aspas-no-nome', 'com-flag-no-meio', 'codigo']) {
       for (const suf of ['-sub', '-impl', '-orq', '-orq-monitor']) assert.ok(sel.some((c) => c.nome === `claude-forma-${f}${suf}`), `${f}${suf}`);
@@ -212,8 +231,8 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     for (const n of ['claude-palavra-parecida-depois', 'claude-palavra-parecida-antes']) confere(casos.find((c) => c.nome === n));
     // comando enorme (acima do teto) com `/gabarito` repetido: a busca é limitada e termina; com `claude` + retomar no fim, é negado ao subagent e perguntado ao orquestrador
     const enorme = `${'/gabarito '.repeat(60000)}\nclaude -p "/gabarito retomar"`;
-    assert.equal(rodar(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo }).decisao, 'deny');
-    assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
+    assert.equal((await rodarGrande(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo })).decisao, 'deny');
+    assert.equal((await rodarGrande(repo, 'Monitor', { command: enorme }, { cwd: repo })).decisao, 'ask');
   });
 
   test('r3-claude-retomar-por-presenca: claude e /gabarito … retomar no comando inteiro (heredoc, aspas com ; e &&, quebra, 130 espaços, npm exec, rebase --exec) são negados a subagent (2 papéis, Bash e Monitor) e perguntados ao orquestrador; só a citação simples passa', () => {
@@ -239,10 +258,10 @@ describe('corpus da lista fechada (dist/guarda.js real)', () => {
     for (const f of ['grep-escape', 'commit-escape', 'pausar-escape']) for (const suf of ['spike', 'impl', 'orq', 'orq-monitor']) assert.ok(sel.some((c) => c.nome === `r4-claude-passa-${f}-${suf}` && c.esperado === 'passa'), `${f}-${suf}`);
   });
 
-  test('r4-claude-retomar-escape-enorme: centenas de milhares de barras seguidas terminam e o comando com `claude` + retomar no fim é negado a subagent e perguntado ao orquestrador', () => {
+  test('r4-claude-retomar-escape-enorme: centenas de milhares de barras seguidas terminam e o comando com `claude` + retomar no fim é negado a subagent e perguntado ao orquestrador', async () => {
     const enorme = `${'\\'.repeat(300000)}\nclaude -p "/gabarito retomar"`;
-    assert.equal(rodar(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo }).decisao, 'deny');
-    assert.equal(rodar(repo, 'Monitor', { command: enorme }, { cwd: repo }).decisao, 'ask');
+    assert.equal((await rodarGrande(repo, 'Bash', { command: enorme }, { ...PAPEIS.spike, cwd: repo })).decisao, 'deny');
+    assert.equal((await rodarGrande(repo, 'Monitor', { command: enorme }, { cwd: repo })).decisao, 'ask');
   });
 
   test('r4-deny-nao-afrouxa: com `agent_id: null` a guarda de estado não age (ehSubagent exige texto) mas `decidir` trata como subagent e nega; a regra do retomar nunca troca esse deny por ask', () => {
