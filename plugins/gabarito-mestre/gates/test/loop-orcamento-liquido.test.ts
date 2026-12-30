@@ -130,6 +130,8 @@ test('liquido-qualquer-evento-fecha-o-vao: evento de outra task, da própria, se
   ];
   for (const [nome, meio] of meios) assert.equal(contados([inicio('T', M), meio, fim('T', M + 100)]), 100, nome);
   assert.equal(contados([inicio('T', M), tique(M + 20), fim('T', M + 100)]), 20, 'controle: 80 min sem evento saem');
+  // o diário chega arquivo por arquivo, uma sessão depois da outra: "seguidos" é na ordem do tempo entre sessões, não na da lista
+  assert.equal(contados([inicio('T', M), fim('T', M + 100), c(M + 50, 'custo.medicao', {}, 's2')]), 100, 'de outra sessão, no fim da lista');
 });
 test('liquido-soma-os-vaos-de-dentro: 2 vãos na mesma passada saem os 2, e o vão entre passadas não muda nada', () => {
   assert.equal(contados([inicio('T', M), tique(M + 70), tique(M + 90), tique(M + 170), fim('T', M + 180)]), 30, '180 - 70 - 80');
