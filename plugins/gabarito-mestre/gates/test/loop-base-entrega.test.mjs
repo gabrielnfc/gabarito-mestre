@@ -860,10 +860,10 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
     });
   }
 
-  // cenas do review r2. `fora`: o git do hook que não é da procura, na resposta aceita e na lista do aprovar; na 2.9.0 eram 30 (21 sem origin) e 5 + n (4 + n): a aceita lê o padrão de id 1 vez por decisão, não 3
+  // cenas do review r2. `fora`: o git do hook que não é da procura, na resposta aceita e na lista do aprovar; na 2.9.0 eram 30 (21 sem origin) e 5 + n (4 + n): a aceita lê o padrão de id 1 vez por decisão, não 3, e a lista não pergunta a raiz 2 vezes
   for (const [ms, n, origin, procura, fora] of [
-    [270, 1, true, ['lista:1000', 'origin:null', 'origin:null', 'data:95'], [26, 6]], [400, 1, false, ['lista:1000', 'origin:null', 'data:100'], [19, 5]],
-    [800, 3, true, ['lista:1000'], [26, 8]], [500, 6, true, ['lista:1000'], [26, 11]], [800, 6, false, ['lista:1000'], [19, 10]],
+    [270, 1, true, ['lista:1000', 'origin:null', 'origin:null', 'data:95'], [26, 5]], [400, 1, false, ['lista:1000', 'origin:null', 'data:100'], [19, 4]],
+    [800, 3, true, ['lista:1000'], [26, 7]], [500, 6, true, ['lista:1000'], [26, 10]], [800, 6, false, ['lista:1000'], [19, 9]],
   ]) {
     test(`hooks-do-dono-no-prazo: ${ms} ms em todo git, ${n} entrega(s), ${origin ? 'com' : 'sem'} config em origin ⇒ a procura inteira cabe em 1 s, 1 vez por comando, e vale a raiz, com o aviso e o que fazer`, () => {
       const d = disputa({ n, origin });
