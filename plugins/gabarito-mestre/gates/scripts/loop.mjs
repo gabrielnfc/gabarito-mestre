@@ -702,7 +702,7 @@ function noOrcamento(orc, fn, perguntas = 1) {
 /** Segundos do último commit que tocou o plano no checkout: `{ data }` (`null`: sem commit) ou `{ falha }` com o código. */
 function dataDoPlano(checkout, rel, prazoMs) {
   try {
-    const s = execFileSync('git', ['log', '-1', '--format=%ct', '--', rel], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: { ...ambienteGit(), GIT_OPTIONAL_LOCKS: '0' }, timeout: prazoMs }).trim();
+    const s = execFileSync('git', ['log', '-1', '--format=%ct', '--', rel], { cwd: checkout, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], env: ambienteGit(), timeout: prazoMs }).trim();
     return { data: /^\d{1,12}$/.test(s) ? Number(s) : null };
   } catch (e) { return { falha: e.code ?? `rc ${e.status}` }; }
 }
@@ -720,7 +720,7 @@ function escolherNoOrcamento(c, orc, daRaiz) {
   if (l.motivo === 'sem_git') return { ...daRaiz, aviso: l.aviso, motivo: 'sem_git' };
   const rel = join('.harness', 'entregas', c.entrega, 'plano.json');
   const [daqui, dela] = [c.raiz, l.caminho].map((p) => { try { return readFileSync(join(p, rel), 'utf8'); } catch { return null; } });
-  if (l.motivo !== 'secundario' || daqui === null || dela === null || daqui === dela) return dirDoPlano(c.raiz, c.entrega);
+  if (daqui === null || dela === null || daqui === dela) return dirDoPlano(c.raiz, c.entrega); // sem único secundário, `l.caminho` é a própria raiz: iguais
   const datas = [];
   for (const [i, p] of [c.raiz, l.caminho].entries()) {
     if (orc.restaMs <= 0) return naoCoube();

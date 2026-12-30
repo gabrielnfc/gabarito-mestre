@@ -450,8 +450,8 @@
   {
     "nome": "T8b_plano_da_principal",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "? dirDoPlano(c.raiz, c.entrega) : daRaiz;",
-    "para": "? daRaiz : daRaiz;",
+    "de": "  return orc === null ? dirDoPlano(c.raiz, c.entrega) : escolherNoOrcamento",
+    "para": "  return orc === null ? daRaiz : escolherNoOrcamento",
     "teste": "node --experimental-strip-types --test --test-name-pattern=issue-78 test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -610,8 +610,8 @@
   {
     "nome": "T8v_aviso_do_plano_escolhido_some",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "avisoDoPlano = onde.motivo === 'mais_recente'",
-    "para": "avisoDoPlano = onde.motivo === 'nunca'",
+    "de": "const dito = onde.motivo === 'mais_recente'",
+    "para": "const dito = onde.motivo === 'nunca'",
     "teste": "node --experimental-strip-types --test --test-name-pattern=plano-mais-recente:.plano.json.diferente test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -738,32 +738,32 @@
   {
     "nome": "T8z4_a_falha_velha_prende_o_processo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "  if (!lembrar) semGit.delete(c.raiz);\n",
-    "para": "",
+    "de": "  if (!lembrar || !decisoes.has(c.raiz)) novaDecisao(",
+    "para": "  if (!decisoes.has(c.raiz)) novaDecisao(",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.falha.lembrada test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8z5_quem_pede_para_lembrar_pergunta",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "  if (!lembrar) semGit.delete(c.raiz);\n",
-    "para": "  semGit.delete(c.raiz);\n",
+    "de": "  if (!lembrar || !decisoes.has(c.raiz)) novaDecisao(",
+    "para": "  novaDecisao(",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.falha.lembrada test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8z6_todos_lembram_sem_pedir",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "{ lembrar = false } = {}",
-    "para": "{ lembrar = true } = {}",
+    "de": "{ lembrar = false, orcamentoMs",
+    "para": "{ lembrar = true, orcamentoMs",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.falha.lembrada test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8z7_esquecer_nao_apaga_a_falha",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "  semGit.delete(raiz);\n  esquecerLista(raiz);",
-    "para": "  esquecerLista(raiz);",
+    "de": "{ semGit.delete(raiz); decisoes.delete(raiz); }",
+    "para": "{ decisoes.delete(raiz); }",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.falha.que.outra test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -778,7 +778,7 @@
   {
     "nome": "T8z9_a_lista_do_aprovar_guarda_a_falha_velha",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "  semGit.delete(raiz); // a 1ª leitura",
+    "de": "  novaDecisao(raiz, orcamentoMs); // a 1ª leitura",
     "para": "  // a 1ª leitura",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.importados test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -820,7 +820,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
     "de": "branch !== null && !branch.startsWith('wt/') && `",
     "para": "branch !== null && `",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.sem.secund test/loop-base-entrega.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -834,32 +834,32 @@
   {
     "nome": "T8h_o_prazo_do_responder_e_o_padrao",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "de": "const PRAZO_GIT_DO_HOOK_MS = 1000;",
-    "para": "const PRAZO_GIT_DO_HOOK_MS = undefined;",
+    "de": "const ORCAMENTO_DA_PROCURA_MS = 1000;",
+    "para": "const ORCAMENTO_DA_PROCURA_MS = undefined;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.responder.com.3 test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8h2_o_prazo_do_aprovar_e_o_padrao",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
-    "de": "const PRAZO_GIT_DO_HOOK_MS = 1000;",
-    "para": "const PRAZO_GIT_DO_HOOK_MS = undefined;",
+    "de": "const ORCAMENTO_DA_PROCURA_MS = 1000;",
+    "para": "const ORCAMENTO_DA_PROCURA_MS = undefined;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.aprovar.sem.argumento.com.3 test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8h3_o_prazo_do_responder_vale_para_quem_importa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "de": "  avisoDoGit = undefined;\n",
-    "para": "  avisoDoGit = undefined;\n  (await import('../lib/base-entrega.mjs')).definirPrazoGit(PRAZO_GIT_DO_HOOK_MS);\n",
+    "de": "  orcamentoMs = opcoes.orcamentoMs;",
+    "para": "  orcamentoMs = opcoes.orcamentoMs ?? ORCAMENTO_DA_PROCURA_MS;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.importados test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8h4_o_prazo_do_aprovar_vale_para_quem_importa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
-    "de": "    const { aprovarSpec } = await import('./loop.mjs');",
-    "para": "    (await import('../lib/base-entrega.mjs')).definirPrazoGit(PRAZO_GIT_DO_HOOK_MS);\n    const { aprovarSpec } = await import('./loop.mjs');",
+    "de": "{ orcamentoMs: opcoes.orcamentoMs, ...",
+    "para": "{ orcamentoMs: opcoes.orcamentoMs ?? ORCAMENTO_DA_PROCURA_MS, ...",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.importados test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -898,7 +898,7 @@
   {
     "nome": "T8h9_o_aprovar_nao_mostra_a_causa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
-    "de": "(r.aviso === undefined || texto.includes(r.aviso) ? texto :",
+    "de": "(r.aviso === undefined ? texto :",
     "para": "(true ? texto :",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.aprovar.sem.argumento.com.3 test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -906,17 +906,17 @@
   {
     "nome": "T8h10_a_causa_sai_2_vezes",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
-    "de": "r.aviso === undefined || texto.includes(r.aviso)",
-    "para": "r.aviso === undefined",
+    "de": "texto.includes(r.aviso) ? '' :",
+    "para": "false ? '' :",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.o.git test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8h11_o_aviso_sai_com_o_git_sao",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
-    "de": "r.aviso === undefined || texto.includes(r.aviso)",
-    "para": "texto.includes(r.aviso)",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.o.git test/loop-base-entrega.test.mjs",
+    "de": "(r.aviso === undefined ? texto :",
+    "para": "(false ? texto :",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -1069,6 +1069,414 @@
     "de": "}-`.startsWith(`${c.entrega}-`)",
     "para": "}-`.includes(`${c.entrega}-`)",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.sem.secund test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R2M1_contenda_antes_da_ja_aberta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    const ja = jaAberta(c, task, branch, v);\n    if (ja !== null) return comAvisoReq(ja);\n    recusarContenda(c, plano, task);\n    throw jaExiste();",
+    "para": "    recusarContenda(c, plano, task);\n    const ja = jaAberta(c, task, branch, v);\n    if (ja !== null) return comAvisoReq(ja);\n    throw jaExiste();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=contenda-antes-de-branch-existe test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q1_a_escolha_nao_e_lembrada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (!escolhas.has(c.entrega)) {",
+    "para": "  if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.escolha.vale test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q3_a_escolha_de_uma_entrega_vale_para_todas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (!escolhas.has(c.entrega)) {",
+    "para": "  if (escolhas.size === 0) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q4_o_merge_nao_apaga_a_escolha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "{ semGit.delete(raiz); decisoes.delete(raiz); }",
+    "para": "{ semGit.delete(raiz); }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.releitura.antes test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q5_a_decisao_de_outra_raiz_nao_nasce",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (!lembrar || !decisoes.has(c.raiz)) novaDecisao(",
+    "para": "  if (!lembrar) novaDecisao(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.escolha.vale test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q6_o_responder_nao_lembra_a_escolha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "finally { lembrar = true; ",
+    "para": "finally { ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.diferente test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o1_o_gasto_nao_se_desconta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    orc.restaMs -= performance.now() - t0;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.diferente test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o2_o_que_resta_nao_se_divide",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "Math.floor(orc.restaMs / perguntas)",
+    "para": "Math.floor(orc.restaMs)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.270.ms test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o3_a_2a_data_divide_por_2",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "dataDoPlano(p, rel, prazo), 2 - i)",
+    "para": "dataDoPlano(p, rel, prazo), 2)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.diferente test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o4_prazo_0_e_sem_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "Math.max(1, Math.floor(orc.restaMs / perguntas))",
+    "para": "Math.floor(orc.restaMs / perguntas)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o5_o_prazo_da_procura_fica_no_modulo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    orc.restaMs -= performance.now() - t0;\n    definirPrazoGit();\n",
+    "para": "    orc.restaMs -= performance.now() - t0;\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.importados test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o6_a_lista_fora_do_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "noOrcamento(orc, () => worktreesDe(c.raiz))",
+    "para": "worktreesDe(c.raiz)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o7_o_config_de_origin_nao_se_desconta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "noOrcamento(orc, () => checkoutParaLer(c.raiz, c.entrega))",
+    "para": "checkoutParaLer(c.raiz, c.entrega)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.270.ms test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o8_o_config_de_origin_comeca_sem_caber",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (orc.origemMs >= orc.restaMs) return naoCoube();\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o9_o_config_que_acaba_com_tudo_comeca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "orc.origemMs >= orc.restaMs",
+    "para": "orc.origemMs > orc.restaMs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o10_o_config_de_origin_conta_a_cada_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  orc.origemMs = 0; //",
+    "para": "  //",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o11_a_data_comeca_sem_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    if (orc.restaMs <= 0) return naoCoube();\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o12_o_orcamento_e_por_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    const onde = ondeEstaOPlano(c, orc);",
+    "para": "    const onde = ondeEstaOPlano(c, orc && { ...orc });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o13_o_custo_de_origin_nao_se_mede_na_branch",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "idDaBranch(branch, idPadraoMedido(raiz)) ?? undefined",
+    "para": "idDaBranch(branch, idPadraoDe(raiz)) ?? undefined",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o14_o_custo_de_origin_nao_se_mede_no_aprovar_da_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  const idPadrao = idPadraoMedido(raiz);",
+    "para": "  const idPadrao = idPadraoDe(raiz);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o15_o_responder_nao_diz_o_custo_de_origin",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": ", origemMs: padrao.ms }",
+    "para": " }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o16_a_lista_do_aprovar_sem_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "entregasSemAprovacao(raiz, opcoes.orcamentoMs)",
+    "para": "entregasSemAprovacao(raiz)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o17_o_aprovar_da_entrega_sem_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "carregarPlano(c, { orcamentoMs: opcoes.orcamentoMs })",
+    "para": "carregarPlano(c)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o18_o_responder_sem_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "{ lembrar, orcamentoMs, origemMs",
+    "para": "{ lembrar, origemMs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.diferente test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o19_o_orcamento_do_responder_passa_a_chamada_seguinte",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "  orcamentoMs = opcoes.orcamentoMs;",
+    "para": "  orcamentoMs ??= opcoes.orcamentoMs;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.importados test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o20_o_responder_le_o_padrao_de_id_a_cada_passada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "  if (padrao === undefined) {",
+    "para": "  if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.270.ms test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o21_o_padrao_de_id_passa_a_decisao_seguinte",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "  padrao = undefined;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.padr.o.de.id test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e2_a_procura_com_orcamento_le_sempre_a_raiz",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  return la > aqui ? {",
+    "para": "  return false ? {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.or.amento.de.sobra test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e3_o_do_secundario_ganha_sempre",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  return la > aqui ? {",
+    "para": "  return true ? {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.or.amento.de.sobra test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e4_sem_commit_na_raiz_vale_o_de_b",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (aqui === null || la === null || aqui === la) return {",
+    "para": "  if (la === null || aqui === la) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.or.amento.de.sobra test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e5_sem_commit_em_b_diz_mais_recente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (aqui === null || la === null || aqui === la) return {",
+    "para": "  if (aqui === null || aqui === la) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e6_a_mesma_data_diz_mais_recente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (aqui === null || la === null || aqui === la) return {",
+    "para": "  if (aqui === null || la === null) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e7_sem_commit_e_data_zero",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "Number(s) : null };",
+    "para": "Number(s) : 0 };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.or.amento.de.sobra test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e8_plano_so_em_b_pede_data",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (daqui === null || dela === null || daqui === dela) return dirDoPlano",
+    "para": "  if (dela === null || daqui === dela) return dirDoPlano",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.or.amento.de.sobra test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e9_plano_so_na_raiz_pede_data",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (daqui === null || dela === null || daqui === dela) return dirDoPlano",
+    "para": "  if (daqui === null || daqui === dela) return dirDoPlano",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.com.or.amento.de.sobra test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e10_plano_igual_pede_data",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (daqui === null || dela === null || daqui === dela) return dirDoPlano",
+    "para": "  if (daqui === null || dela === null) return dirDoPlano",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.igual test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e11_o_git_da_data_obedece_ao_GIT_DIR",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "env: ambienteGit(), timeout: prazoMs",
+    "para": "env: process.env, timeout: prazoMs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e12_o_mais_recente_da_raiz_sem_o_motivo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": ": { ...daRaiz, motivo: 'mais_recente' };",
+    "para": ": daRaiz;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e13_o_mais_recente_de_b_sem_o_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "dir: join(l.caminho, dirname(rel)), checkout: l.caminho, aviso: null",
+    "para": "dir: join(l.caminho, dirname(rel)), checkout: c.raiz, aviso: null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f2_a_data_que_falha_conta_como_sem_commit",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    if (falha !== undefined) return ",
+    "para": "    if (falha === 'ETIMEDOUT') return ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.git.que.falha test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f3_a_data_cortada_diz_que_o_git_falhou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "falha === 'ETIMEDOUT' ? naoCoube() : ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.270.ms test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f4_a_data_que_falha_diz_falta_de_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "falha === 'ETIMEDOUT' ? naoCoube() : ",
+    "para": "true ? naoCoube() : ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.git.que.falha test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f5_o_rc_do_git_some",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "falha: e.code ?? `rc ${e.status}`",
+    "para": "falha: e.code ?? 'rc'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.git.que.falha test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f6_o_origin_mudo_e_perguntado_2_vezes",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (l.motivo === 'sem_git') return { ...daRaiz, aviso: l.aviso, motivo: 'sem_git' };\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.git.que.falha test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f7_o_origin_mudo_nao_e_lembrado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (onde.motivo === 'sem_git') semGit.set(c.raiz, onde.aviso);",
+    "para": "if (onde.motivo === 'sem_git' && !onde.aviso.includes('origin')) semGit.set(c.raiz, onde.aviso);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.git.que.falha test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f8_o_que_nao_coube_nao_e_lembrado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "aviso: `${causa}: leio da raiz`, motivo: 'sem_git' });",
+    "para": "aviso: `${causa}: leio da raiz` });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f9_o_aviso_nao_diz_que_o_comando_valeu",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "valeu ? 'o comando valeu com o plano da raiz; ' : ''",
+    "para": "''",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f10_a_recusa_diz_que_valeu",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "valeu ? 'o comando valeu com o plano da raiz; ' : ''",
+    "para": "'o comando valeu com o plano da raiz; '",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f11_o_responder_nao_diz_o_que_fazer",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "de": "${avisoDoGit}; ${saidaDoAviso(campo === 'systemMessage')}.",
+    "para": "${avisoDoGit}.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f12_o_aprovar_nao_diz_o_que_fazer",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+    "de": "`${r.aviso}; `}${saidaDoAviso(r.ok === true)}.",
+    "para": "r.aviso}.",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f13_o_orcamento_do_aviso_sem_o_valor",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "não coube em ${orc.totalMs / 1000} s",
+    "para": "não coube no prazo",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
