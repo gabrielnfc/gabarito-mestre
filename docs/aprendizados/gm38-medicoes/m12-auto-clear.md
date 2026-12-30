@@ -13,7 +13,21 @@ Fonte: spike da GM-39 em 30/12/2026, `.claude-tmp/gm39/auto-clear.md` e as sonda
 | C1 explica a demora | 24 dos 33 | a sonda acerta o tempo real com até 5 s de erro |
 | C3 | 1 (29/12, 23:18) | 18 min sem `/clear`, sem aviso e sem evento |
 
-Na sonda, com o mod e o núcleo da 2.9.1 em relógio virtual e `/clear` simulado, a mudança mínima da C1 levou os 7 casos do teste de 66 a 81 s para 5 a 21 s, e a da C3 passou a limpar o caso de 29/12. É simulação: não prova o tempo numa sessão real.
+Na sonda, com o mod e o núcleo da 2.9.1 em relógio virtual e `/clear` simulado, a mudança mínima da C1 levou os 7 casos do teste de 66 a 81 s para 5 a 21 s, e a da C3 passou a limpar o caso de 29/12, com a lista de agentes vazia. É simulação: não prova o tempo numa sessão real.
+
+## C3 com a lista de agentes de 29/12
+
+Na sessão de 29/12, às 23:18, a lista não estava vazia: o revisor `ab398d64150ca4f39` aparecia como `waiting` às 17:45 daquele dia e, na sessão seguinte, às 23:37. Que ele seguia `waiting` às 23:18, e já tinha entregado (`completed`), é inferido: o diário não guarda o estado dele naquela hora. A mesma sonda, em 30/12, com o mod da 2.9.1 e com o da T11 depois da correção da rodada 1:
+
+| Lista de agentes na sonda | 2.9.1 | T11 |
+|---|---|---|
+| vazia | 0 `/clear` em 18 min | `/clear` em 7 s |
+| o revisor `waiting`, tarefa `completed` | 0 `/clear` em 18 min | `/clear` em 7 s |
+| o revisor `waiting`, sem sinal de que entregou | 0 `/clear` em 18 min | 0 `/clear` em 18 min |
+| o revisor `waiting`, tarefa `running` | 0 `/clear` em 18 min | 0 `/clear` em 18 min |
+| o revisor `running` | 0 `/clear` em 18 min | 0 `/clear` em 18 min |
+
+As 3 últimas linhas são a proteção do agente vivo: ela segue valendo. A primeira versão da T11 não limpava na segunda linha; o review da rodada 1 mediu isso.
 
 ## Sessão real: não medida
 

@@ -18,7 +18,7 @@
  {
   "nome": "T11b_c3_limpa_com_teto_do_dono",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (!(await sombraDecideNoMod($, c, acao, r.mundo))) return false; // o teto do dono",
+  "de": "  if (!(await sombraDecideNoMod($, c, teto, r.mundo))) return false; // o teto do dono",
   "para": "  // o teto do dono",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c3-teto-do-dono\" test/pouso.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -122,7 +122,7 @@
  {
   "nome": "T11o_c3_sai_calada",
   "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
-  "de": "  if (acao.tipo === 'parar' && await tetoDaSombraPousa($, c, acao, r)) return await pousarSeguro($, c, r);\n",
+  "de": "  if ((acao.tipo === 'parar' || acao.tipo === 'esperar') && await tetoDaSombraPousa($, c, acao, r)) return await pousarSeguro($, c, r);\n",
   "para": "",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c3:\" test/pouso.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -173,6 +173,70 @@
   "de": "return p !== null && pedidoDoCli(p.e);",
   "para": "return p !== null;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-pouso-do-mod\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v1_c3_presa_por_quem_entregou",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  const teto = acao.tipo === 'esperar' ? proximaAcao(r.mundo.plano, r.mundo.eventos, { ...r.sinais, vivos: r.sinais.vivosPouso }) : acao;\n",
+  "para": "  const teto = acao;\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-completed\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v2_c3_nao_olha_o_esperar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if ((acao.tipo === 'parar' || acao.tipo === 'esperar') && await tetoDaSombraPousa(",
+  "para": "  if (acao.tipo === 'parar' && await tetoDaSombraPousa(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-completed\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v3_c3_ignora_o_handback",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivosPouso: vivosParaPouso(lista, l.eventos, runningVisto)",
+  "para": "vivosPouso: vivosParaPouso(lista, [], runningVisto)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-handback:\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v4_c3_limpa_com_waiting_sem_marca",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: r.sinais.vivosPouso })",
+  "para": "vivos: 0, vivosPouso: 0 })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-sem-marca\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v5_c3_limpa_com_waiting_que_ainda_roda",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: r.sinais.vivosPouso })",
+  "para": "vivos: 0, vivosPouso: 0 })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-task-running\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v6_c3_limpa_com_running",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: r.sinais.vivosPouso })",
+  "para": "vivos: 0, vivosPouso: 0 })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-running\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v7_segunda_resposta_para_o_loop",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (acao.tipo === 'parar') await pararDoNucleo($, c, acao, r.mundo);\n  return false;\n",
+  "para": "  const outra = acao.tipo === 'esperar' ? proximaAcao(r.mundo.plano, r.mundo.eventos, { ...r.sinais, vivos: r.sinais.vivosPouso }) : acao;\n  if (outra.tipo === 'parar') await pararDoNucleo($, c, outra, r.mundo);\n  return false;\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-teto-do-dono\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v8_c3_limpa_com_qualquer_2a_resposta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!(await sombraDecideNoMod($, c, teto, r.mundo))) return false; // o teto do dono",
+  "para": "  // o teto do dono",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-outra-resposta\" test/pouso.test.ts",
   "cwd": "plugins/gabarito-mestre/gates"
  }
 ]

@@ -1915,6 +1915,125 @@ import { pendenciasAprendizado } from '../src/pendencias.ts';
     await m.turno();
     assert.equal(m.est.clears, 0);
   });
+
+  // Rodada 1 do review: o revisor que já entregou e segue `waiting` na lista não prende a C3. O núcleo responde `esperar agentes vivos` antes do teto; o mod pergunta de novo sem os que entregaram, só para a limpeza.
+  const ENTREGOU = { id: 'rev1', status: 'waiting', taskStatus: 'completed' };
+  const handback = (m: Mundo, id: string) => { m.add('custo.medicao', { agente: `subagent:${id}`, input_tokens: 1, output_tokens: 1, cache_read: 0, cache_creation: 0 }); (m.evs.at(-1) as Evento).agente = `subagent:${id}`; };
+  for (const [nome, agente, entregou, clears] of [
+    ['waiting-completed', ENTREGOU, false, 1],
+    ['waiting-handback', { id: 'rev1', status: 'waiting' }, true, 1],
+    ['waiting-sem-marca', { id: 'rev1', status: 'waiting' }, false, 0],
+    ['waiting-handback-de-outro', { id: 'rev2', status: 'waiting' }, true, 0],
+    ['waiting-task-running', { id: 'rev1', status: 'waiting', taskStatus: 'running' }, true, 0],
+    ['running', { id: 'rev1', status: 'running' }, true, 0],
+  ] as [string, unknown, boolean, number][]) {
+    test(`c3-entregue-${nome}: teto da Sombra e pouso pedido ⇒ ${clears} /clear`, async () => {
+      const m = await noTetoDaSombra({ agentes: [agente] });
+      if (entregou) handback(m, 'rev1');
+      m.pousarNoCli();
+      await m.turno();
+      if (clears === 0) { await m.avancar(150); await m.turno(); }
+      assert.equal(m.est.clears, clears);
+      assert.deepEqual(m.est.gravados, clears === 1 ? ['sessao.pouso', 'sessao.retomada'] : []);
+      assert.deepEqual(m.parou(), []);
+    });
+  }
+  test('c3-entregue-com-outro-vivo: um entregou e outro roda ⇒ não limpa; o outro termina sem turno depois ⇒ a vigia limpa', async () => {
+    const m = await noTetoDaSombra({ agentes: [ENTREGOU, { id: 'a1', status: 'running' }] });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    m.est.agentes = [ENTREGOU];
+    await m.avancar(31);
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-teto-do-dono: a 2ª resposta só serve à limpeza ⇒ não limpa, não grava e não avisa; sem o agente na lista o loop para, como sempre', async () => {
+    const m = await noTetoDaSombra({ origin: { fonte: 'origin', cfg: { sombra: { libera_teto: false } } }, agentes: [ENTREGOU] });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.deepEqual([m.est.clears, m.est.gravados, m.est.avisos.filter((t) => !/sem tokens na leitura/.test(t))], [0, [], []]);
+    m.est.agentes = [];
+    await m.turno();
+    assert.deepEqual(m.parou(), ['teto_rodadas']);
+  });
+  test('c3-entregue-outra-resposta: a task `b`, que depende da do teto, está em voo e a 2ª resposta é `retomar` ⇒ não limpa, não grava e não avisa', async () => {
+    const m = await noTetoDaSombra({ plano: { ...PLANO_AB, tasks: [PLANO_AB.tasks[0], { ...PLANO_AB.tasks[1], deps: ['a'] }] }, agentes: [ENTREGOU] });
+    m.add('task.iniciada', { task: 'b', papel: 'implementador' });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno(); await m.turno(); await m.turno();
+    assert.deepEqual([m.est.clears, m.est.gravados, m.est.avisos.filter((t) => !/sem tokens na leitura/.test(t))], [0, [], []]);
+  });
+  for (const [nome, opc, pede] of [['sem-pedido', {}, false], ['abaixo-do-limite', { percent: 49 }, true], ['pausa', { pausado: true }, true]] as [string, Opc, boolean][]) {
+    test(`c3-entregue-${nome}: ⇒ não limpa nem grava`, async () => {
+      const m = await noTetoDaSombra({ ...opc, agentes: [ENTREGOU] });
+      if (pede) m.pousarNoCli();
+      await m.turno(); await m.avancar(150); await m.turno();
+      assert.deepEqual([m.est.clears, m.est.gravados], [0, []]);
+    });
+  }
+  test('c3-entregue-turno-aberto: a vigia não corta o turno aberto; o fim dele limpa', async () => {
+    const m = await noTetoDaSombra({ agentes: [ENTREGOU] });
+    await m.abre();
+    m.add('sessao.pouso', { percent: 60, x: 50 }, 'S1');
+    assert.match(String(await m.agente()), /pouso/);
+    await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    await m.fecha();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-aprender-antes: conversa suja com mensagem do dono aberta ⇒ não limpa nem com o `decidido`; fechada, limpa', async () => {
+    const m = await noTetoDaSombra({ ...SUJA, agentes: [ENTREGOU] });
+    mensagemDoDono(m);
+    decidido(m);
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.equal(m.est.clears, 0);
+    m.aprender();
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-sem-decidido: conversa suja sem o registro ⇒ não limpa e pede o comando 1 vez; com ele, limpa', async () => {
+    const m = await noTetoDaSombra({ ...SUJA, agentes: [ENTREGOU] });
+    m.pousarNoCli();
+    await m.turno(); await m.turno();
+    assert.equal(m.est.clears, 0);
+    assert.equal(m.est.avisos.filter((t) => /registro antes do \/clear/.test(t)).length, 1);
+    decidido(m);
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-agora-nao: o dono adiou ⇒ não limpa até +10 p.p.', async () => {
+    const m = await noTetoDaSombra({ agentes: [ENTREGOU] });
+    const seq = m.pousarNoCli();
+    m.add('dono.resposta', { pergunta: `S1:${seq}`, rotulo: 'agora não (loop parado, contexto em 60 %)' }, 'dono');
+    await m.turno(); await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    m.est.percent = 70;
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  for (const [base, clears] of [[170_000, 0], [140_000, 1]]) {
+    test(`c3-entregue-base-alta: base ${base} repetida com limite 150000 ⇒ ${clears} /clear`, async () => {
+      const m = await noTetoDaSombra({ agentes: [ENTREGOU] });
+      m.add('contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, 'S0');
+      m.add('contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, 'S1');
+      m.pousarNoCli();
+      await m.turno();
+      assert.equal(m.est.clears, clears);
+      assert.equal(m.est.avisos.some((t) => /o mod não limpa de novo/.test(t)), clears === 0);
+    });
+  }
+  test('c3-entregue-3-tentativas: o /clear que não limpa para em 3, com 60 s entre elas', async () => {
+    const m = await noTetoDaSombra({ depois: 60, agentes: [ENTREGOU] });
+    m.pousarNoCli();
+    await m.turno();
+    await m.avancar(45);
+    assert.equal(m.est.clears, 1);
+    await m.avancar(600);
+    assert.equal(m.est.clears, 3);
+    assert.deepEqual(m.parou(), ['sem_pouso']);
+  });
+
   for (const [nome, cena] of [['c1', aprovada], ['c3', noTetoDaSombra]] as [string, (o: Opc) => Promise<Mundo>][]) {
     test(`protecoes-iguais-3-tentativas-${nome}: o /clear que não limpa para em 3, com 60 s entre elas e o aviso de hoje`, async () => {
       const m = await cena({ depois: 60 });

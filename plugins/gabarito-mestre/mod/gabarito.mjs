@@ -761,13 +761,14 @@ async function avaliar($, c) {
   // GM-26 T7: a fronteira (veredito, base conhecida, base alta, conversa suja) é da regra única `contextoDaDecisao`: `percent` nulo = nada a pousar por contexto.
   m.consumida = percent === null;
   try {
-    r.acao = proximaAcao(m.plano, m.eventos, {
+    r.sinais = {
       slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41: só o pouso lê `vivosPouso` (o `waiting` que já entregou não o prende)
       tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, ...sinaisDaDona(m),
       // T59 (emenda 67, FIEL-14 f): depois do pouso desta fronteira, em X ou acima, o núcleo não prioriza o revisor (impasse com a task `concluida` à espera):
       // 0 vivos ⇒ `pousar`, com vivos ⇒ `esperar`. O mesmo sinal que o Stop e o `loop.mjs proxima` já passam.
       pousoPendente: r.pousoPendente,
-    });
+    };
+    r.acao = proximaAcao(m.plano, m.eventos, r.sinais);
   } catch {
     await avisarDiario($, 'o núcleo do loop falhou');
     return r;
@@ -976,12 +977,15 @@ const textoBaseAltaSemClear = (r) => `pouso: contexto em ${r.percent}% (X=${r.x}
  * a limpeza acontece, e a pergunta à Sombra volta pelo `proxima` da conversa nova. `false` = segue `pararDoNucleo`, como antes. Pausa, agente vivo e task em voo não chegam aqui: o núcleo responde outra ação antes do teto.
  * O que o caminho do `pousar` confere em `decidir` ou recebe do núcleo é conferido aqui, na mesma ordem: mensagem do dono aberta na conversa suja (`aprender` antes, mesmo com o `decidido`), "agora não" do dono,
  * `decidido` ausente e base alta repetida.
+ * O agente que já entregou e segue `waiting` na lista não prende o `pousar`, mas o núcleo responde `esperar` por ele antes do teto (o passo 9 conta `vivos`). Por isso o `esperar` é perguntado de novo só com os agentes
+ * que prendem o pouso (`vivosPouso`). A 2ª resposta só diz se a limpeza cabe: `decidir` segue com a 1ª, e nenhum despacho, `loop.parar` ou aviso de parada sai dela.
  */
 async function tetoDaSombraPousa($, c, acao, r) {
   if (!r.pousoPendente || r.turnoAberto) return false;
   if (r.suja && pendenciasAprendizado(r.mundo.plano, r.eventos).length > 0) return false;
   if (clearAdiado(r)) return false;
-  if (!(await sombraDecideNoMod($, c, acao, r.mundo))) return false; // o teto do dono e qualquer outro motivo de `parar` não limpam
+  const teto = acao.tipo === 'esperar' ? proximaAcao(r.mundo.plano, r.mundo.eventos, { ...r.sinais, vivos: r.sinais.vivosPouso }) : acao;
+  if (!(await sombraDecideNoMod($, c, teto, r.mundo))) return false; // o teto do dono e qualquer outro motivo de `parar` não limpam
   if (r.exigeDecidida) { await avisarUmaVez($, TEXTO_DECIDIDO); return false; }
   return r.baseAlta?.situacao !== 'parar' || await baseAltaDeixaPousar($, c, r);
 }
@@ -1007,7 +1011,7 @@ async function decidir($, c, r) {
   if ((acao.tipo === 'pousar' || (acao.tipo === 'aprender' && r.pousarComDono)) && r.baseAlta?.situacao === 'parar' && !(await baseAltaDeixaPousar($, c, r))) return false;
   if (acao.tipo === 'pousar') return await pousarSeguro($, c, r);
   if (acao.tipo === 'aprender' && r.pousarComDono) return await pousarSeguro($, c, r); // T53 (52 c): a conversa do dono não segura o /clear
-  if (acao.tipo === 'parar' && await tetoDaSombraPousa($, c, acao, r)) return await pousarSeguro($, c, r);
+  if ((acao.tipo === 'parar' || acao.tipo === 'esperar') && await tetoDaSombraPousa($, c, acao, r)) return await pousarSeguro($, c, r);
   if (acao.tipo === 'parar') await pararDoNucleo($, c, acao, r.mundo);
   return false;
 }
