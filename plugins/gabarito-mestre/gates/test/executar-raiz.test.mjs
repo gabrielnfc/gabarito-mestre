@@ -8,9 +8,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { dirname, join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import * as diario from '../dist/diario.js';
 import { executarEntrega } from '../scripts/entrega.mjs';
@@ -54,7 +54,7 @@ function mundo({ base = 'main', semBase = false, idPadrao } = {}) {
   for (const n of ['deploy', 'smoke', 'rollback']) arquivos[`fake/${n}.sh`] = `touch '${marcas}/${n}'\n`;
   const cmd = (n) => ({ argv: ['bash', join(raiz, 'fake', `${n}.sh`)], timeout_s: 20 });
   const entrega = { politica: 'continua', autonomia: true, ...(semBase ? {} : { base }), comandos: { deploy: cmd('deploy'), smoke: cmd('smoke'), rollback: cmd('rollback') } };
-  arquivos['harness.config.json'] = JSON.stringify({ entrega, ...(idPadrao ? { fluxo: { idPadrao } } : {}) });
+  arquivos['harness.config.json'] = JSON.stringify({ entrega, ...(idPadrao !== undefined ? { fluxo: { idPadrao } } : {}) });
   commitar(raiz, arquivos, 'inicio', 0);
   const bare = join(topo, 'origin.git');
   mkdirSync(bare);
@@ -316,7 +316,12 @@ test('cena-3-git-dir-no-ambiente: GIT_DIR de outro repositório no ambiente não
   roda(m, { env: { GIT_DIR: join(m.topo, 'origin.git') } });
 });
 
-test('cena-11-nome-com-aspas: branch com caractere do shell ⇒ o comando da mensagem roda como está', () => {
+test('cena-3-git-dir-do-checkout: GIT_DIR do checkout da entrega no ambiente não faz a branch dele passar pela da raiz ⇒ roda', () => {
+  const { m, b } = mesclada();
+  roda(m, { env: { GIT_DIR: g(b, 'rev-parse', '--absolute-git-dir') } });
+});
+
+test('cena-11-nome-com-aspas:branch com caractere do shell ⇒ o comando da mensagem roda como está', () => {
   const m = mundo();
   const dir = join(m.topo, "sec d'agua $HOME");
   const branch = `enabler/${ID}-d'agua$(x)`;
@@ -638,7 +643,202 @@ test('forma-so-em-processo: o CLI não aceita a forma, e forma desconhecida recu
   assert.equal(deployRodou(m), false);
 });
 
-test('repeticao-no-mesmo-processo: a repetição relê os checkouts: recusa pela branch da raiz, raiz na base, roda', async () => {
+// ───────────── correção da rodada 1 ─────────────
+
+/** `fluxo.idPadrao` que aceita um id fora da forma padrão: a branch `feat/loja-9-x` só é de outra entrega para quem leu o config. */
+const COM_LOJA = '(?:GM|loja)-\\d+';
+function raizNaLoja(idPadrao = COM_LOJA) {
+  const { m } = mesclada({ idPadrao });
+  g(m.raiz, 'switch', '-q', '-c', 'feat/loja-9-x');
+  commitar(m.raiz, { 'src/loja.txt': 'pela metade\n' }, 'loja');
+  return m;
+}
+
+// for-each-ref: política, dirDoPlano, R. show: política (origin e HEAD), dirDoPlano, R
+for (const [arg, vez, causa] of [['for-each-ref', 3, /git não leu refs\/remotes\/origin\/HEAD/], ['show', 4, /git não leu harness\.config\.json de origin\/HEAD/]]) {
+  for (const forma of ['recusa', 'avisa']) {
+    test(`config-nao-lido-${arg}-${forma}: raiz na branch de outra entrega com id próprio e a falha do git SÓ na leitura da pergunta R ⇒ plano_nao_conferido, nada roda; repetido, raiz_em_outra_entrega`, async () => {
+      const m = raizNaLoja();
+      const antes = bytesDoDiario(m);
+      const falso = gitFalso(arg, `[ "$n" -eq ${vez} ] && { touch "${m.topo}/falhou"; exit 1; }`);
+      const r = await emProcesso(m, { formaDaRaiz: forma }, falso.env);
+      assert.equal(existsSync(join(m.topo, 'falhou')), true, `${arg}: a falha foi injetada`);
+      assert.equal(r.erro, 'plano_nao_conferido', `${arg}, ${forma}: ${JSON.stringify(r)}`);
+      assert.match(r.mensagem, causa);
+      assert.ok(r.mensagem.includes(`de que entrega é a branch da raiz ${m.raiz}`), r.mensagem);
+      assert.match(r.mensagem, /nada foi rodado nem gravado; repita/);
+      semEfeito(m, antes);
+      if (forma === 'recusa') recusa(m, 'raiz_em_outra_entrega');
+    });
+  }
+}
+
+const comTamanho = (n) => `${COM_LOJA}|${'x'.repeat(n - COM_LOJA.length - 1)}`;
+for (const [nome, idPadrao] of [['vazio', ''], ['numero', 5], ['regex', '('], ['201', comTamanho(201)]]) {
+  test(`id-padrao-invalido-${nome}: vale a forma padrão do id: a raiz na branch da ${OUTRA} ⇒ raiz_em_outra_entrega`, () => {
+    const { m } = mesclada({ idPadrao });
+    g(m.raiz, 'switch', '-q', '-c', `feat/${OUTRA}-x`);
+    recusa(m, 'raiz_em_outra_entrega');
+  });
+}
+test('id-padrao-limite-200: com 200 caracteres vale o declarado (loja-9 é de outra entrega)', () => { recusa(raizNaLoja(comTamanho(200)), 'raiz_em_outra_entrega'); });
+test('id-padrao-limite-201: com 201 vale o padrão (loja-9 não é id) ⇒ roda', () => { roda(raizNaLoja(comTamanho(201))); });
+
+const TROCAS_DA_RAIZ = {
+  'outra-branch': [`switch -q feat/${OUTRA}-x`, (m) => recusa(m, 'raiz_em_outra_entrega')],
+  'outra-branch-no-mesmo-commit': ['switch -q -c ajuste', (m) => roda(m)],
+  'commit-novo': ['commit -q --allow-empty -m andou', (m) => roda(m)],
+  'head-solto-no-mesmo-commit': ['switch -q --detach', (m) => roda(m)],
+  'commit-na-escolha-do-plano': ['commit -q --allow-empty -m andou', (m) => roda(m), 'worktree'],
+};
+for (const [nome, [cmd, repetir, quando = 'merge-base']] of Object.entries(TROCAS_DA_RAIZ)) {
+  for (const forma of ['recusa', 'avisa']) {
+    test(`raiz-muda-no-meio-${nome}-${forma}: a raiz muda durante a conferência (no ${quando}) ⇒ plano_nao_conferido que manda repetir; a repetição decide pela raiz de agora`, async () => {
+      const { m } = mesclada();
+      g(m.raiz, 'switch', '-q', '-c', `feat/${OUTRA}-x`);
+      commitar(m.raiz, { 'src/outra.txt': 'pela metade\n' }, 'outra');
+      g(m.raiz, 'switch', '-q', 'main');
+      const eraEm = g(m.raiz, 'rev-parse', 'HEAD').slice(0, 10);
+      const antes = bytesDoDiario(m);
+      const falso = gitFalso(quando, `"${GIT_REAL}" -C "${m.raiz}" ${cmd} || exit 9`);
+      const r = await emProcesso(m, { formaDaRaiz: forma }, falso.env);
+      assert.equal(falso.usos(), 1, nome);
+      assert.equal(r.erro, 'plano_nao_conferido', `${nome}, ${forma}: ${JSON.stringify(r)}`);
+      assert.match(r.mensagem, /mudou durante a conferência.*nada foi rodado nem gravado; repita/, nome);
+      const naBranch = g(m.raiz, 'rev-parse', '--abbrev-ref', 'HEAD');
+      const agora = `${naBranch === 'HEAD' ? 'HEAD solto' : naBranch} em ${g(m.raiz, 'rev-parse', 'HEAD').slice(0, 10)}`;
+      assert.ok(r.mensagem.includes(`${m.raiz} mudou durante a conferência (era main em ${eraEm}, agora é ${agora})`), r.mensagem);
+      semEfeito(m, antes);
+      if (forma === 'recusa') repetir(m);
+    });
+  }
+}
+
+for (const [nome, vez, corpo, causa] of [['falha-no-comeco', 1, 'echo "fatal: quebrou" >&2; exit 128', /fatal: quebrou/], ['falha-no-fim', 2, 'echo "fatal: quebrou" >&2; exit 128', /fatal: quebrou/], ['parada-no-fim', 2, 'exec sleep 30', /ETIMEDOUT/]]) {
+  test(`raiz-que-o-git-nao-le-${nome}: a leitura da branch e do commit da raiz não volta ⇒ git_falhou, que manda repetir; repetido, roda`, () => {
+    const { m } = mesclada();
+    const falso = gitFalso('--symbolic-full-name', `[ "$n" -eq ${vez} ] && { ${corpo}; }`);
+    const r = recusa(m, 'git_falhou', { env: falso.env });
+    assert.equal(falso.usos(), vez);
+    assert.match(r.mensagem, causa);
+    assert.match(r.mensagem, /nada foi rodado nem gravado; repita/);
+    roda(m);
+  });
+}
+
+/** Para um rebase com conflito no checkout `dir`. */
+function rebaseParado(m, dir, { apply = false } = {}) {
+  commitar(dir, { 'conflito.txt': 'daqui\n' }, 'daqui');
+  const minha = g(dir, 'rev-parse', '--abbrev-ref', 'HEAD');
+  g(dir, 'switch', '-q', '-c', 'sobre-o-que-rebasear', 'HEAD~1');
+  commitar(dir, { 'conflito.txt': 'de la\n' }, 'de la');
+  g(dir, 'switch', '-q', minha);
+  assert.throws(() => g(dir, 'rebase', ...(apply ? ['--apply'] : []), 'sobre-o-que-rebasear'), 'o rebase para no conflito');
+  assert.equal(g(dir, 'rev-parse', '--abbrev-ref', 'HEAD'), 'HEAD');
+}
+
+const DE_REBASE = `rebase parado de enabler/${ID}-b`;
+const SEM_BRANCH = {
+  'sem-rebase': [(m, b) => g(b, 'switch', '-q', '--detach'), 'em HEAD solto'],
+  'rebase-merge': [(m, b) => rebaseParado(m, b), DE_REBASE],
+  'rebase-ponteiro-relativo': [(m, b) => {
+    rebaseParado(m, b);
+    writeFileSync(join(b, '.git'), `gitdir: ${relative(b, g(b, 'rev-parse', '--absolute-git-dir'))}\n`);
+  }, DE_REBASE],
+  'rebase-apply': [(m, b) => rebaseParado(m, b, { apply: true }), DE_REBASE],
+};
+for (const [nome, [montar, estado]] of Object.entries(SEM_BRANCH)) {
+  test(`checkout-em-head-solto-${nome}: o checkout da entrega sem branch, fora da raiz ⇒ roda, com aviso_plano que cita o checkout e o estado dele`, () => {
+    const { m, b } = mesclada();
+    montar(m, b);
+    // de uma subpasta da raiz: o ponteiro relativo se resolve pelo checkout, não por quem chama
+    const { aviso_plano: aviso } = roda(m, { cwd: join(m.raiz, 'fake'), avisoPlano: /não comparei com a raiz/ });
+    assert.ok(aviso.includes(`${b} (${estado})`), aviso);
+  });
+}
+
+test('checkout-em-head-solto-soma: o aviso soma ao de 2 checkouts, cita cada um em HEAD solto e vai também na recusa', () => {
+  const { m, b } = mesclada();
+  const [s1, s2] = ['s1', 's2'].map((s) => { const d = secundario(m, s); g(d, 'switch', '-q', '--detach'); return d; });
+  const c = secundario(m, 'c');
+  commitar(c, { 'src/c.txt': 'x\n' }, 'fora');
+  const { aviso_plano: aviso } = recusa(m, 'entrega_fora_da_raiz');
+  assert.match(aviso, /2 checkouts.* \| não comparei com a raiz/);
+  const [dosDois, dosSoltos] = aviso.split(' | ');
+  for (const d of [s1, s2]) assert.ok(dosSoltos.includes(d) && !dosDois.includes(d), aviso);
+  for (const d of [b, c]) assert.ok(!dosSoltos.includes(d), aviso);
+});
+
+test('checkout-em-head-solto-que-nao-conta: rebase parado de outra entrega ou de task, worktree de task do loop, pasta apagada e a entrega no principal ⇒ roda sem aviso', () => {
+  const cenas = {
+    'rebase de outra entrega': (m) => rebaseParado(m, secundario(m, 'x', OUTRA)),
+    'rebase de branch de task': (m) => { const d = join(m.topo, 'task'); g(m.raiz, 'worktree', 'add', '-q', '-b', `wt/${ID}-T1`, d); rebaseParado(m, d); },
+    'worktree de task do loop': (m) => g(m.raiz, 'worktree', 'add', '-q', '--detach', join(m.raiz, '.harness', 'worktrees', ID, 'T1')),
+    'pasta apagada': (m) => { const d = join(m.topo, 'apagada'); g(m.raiz, 'worktree', 'add', '-q', '--detach', d); renameSync(d, `${d}-movida`); },
+    'entrega no principal': (m, b) => { g(b, 'switch', '-q', '--detach'); g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`); },
+  };
+  for (const montar of Object.values(cenas)) {
+    const { m, b } = mesclada();
+    montar(m, b);
+    roda(m);
+  }
+});
+
+/** A raiz sai da base (HEAD solto, ou `branch`) e a base abre noutro checkout. */
+function baseNoutro(m, branch) {
+  g(m.raiz, 'switch', '-q', ...(branch === undefined ? ['--detach'] : ['-c', branch]));
+  const dir = join(m.topo, 'a base');
+  g(m.raiz, 'worktree', 'add', '-q', dir, 'main');
+  return realpathSync(dir);
+}
+
+test('base-noutro-checkout-r: raiz na branch de outra entrega e a base aberta noutro checkout ⇒ a mensagem manda git switch --detach e diz onde a base está; seguida, a repetição roda', () => {
+  const { m } = mesclada();
+  const dir = baseNoutro(m, `feat/${OUTRA}-x`);
+  commitar(m.raiz, { 'src/outra.txt': 'pela metade\n' }, 'outra');
+  const { mensagem } = recusa(m, 'raiz_em_outra_entrega');
+  assert.ok(mensagem.includes(`a base main está aberta em ${dir}`), mensagem);
+  assert.deepEqual(obedecer(m, mensagem), ['git switch --detach main']);
+  assert.equal(existsSync(join(m.raiz, 'src', 'outra.txt')), false);
+  roda(m);
+});
+
+test('base-noutro-checkout-merge: o merge que falta, com a base aberta noutro checkout ⇒ a mensagem manda o merge lá e a raiz à ponta da base; seguida, o merge está na base e a repetição roda (entrega_fora_da_raiz e plano_divergente)', () => {
+  const { m } = semMerge();
+  const dir = baseNoutro(m);
+  const { mensagem } = recusa(m, 'entrega_fora_da_raiz');
+  assert.deepEqual(obedecer(m, saidaDoMerge(mensagem)), [`git -C '${dir}' merge enabler/${ID}-b`, 'git switch --detach main']);
+  g(m.raiz, 'merge-base', '--is-ancestor', `enabler/${ID}-b`, 'main');
+  roda(m);
+
+  const { m: m2, b } = mesclada();
+  const dir2 = baseNoutro(m2);
+  commitar(b, { [PLANO]: planoTxt(['T1'], 'Outro') }, 'plano novo', 9);
+  assert.deepEqual(obedecer(m2, saidaDoMerge(recusa(m2, 'plano_divergente').mensagem)), [`git -C '${dir2}' merge enabler/${ID}-b`, 'git switch --detach main']);
+  roda(m2);
+});
+
+test('base-noutro-checkout-registro: registro.md só no secundário, com a base aberta noutro checkout ⇒ a mesma saída; seguida, a repetição roda', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano copiado');
+  diarioDe(m);
+  const dir = baseNoutro(m);
+  assert.deepEqual(obedecer(m, recusa(m, 'registro_nao_commitado').mensagem), [`git -C '${dir}' merge enabler/${ID}-b`, 'git switch --detach main']);
+  roda(m);
+});
+
+test('base-noutro-checkout-apagado: a base presa a um checkout cuja pasta sumiu ⇒ a mensagem manda remover o registro dele e ir à base; seguida, a repetição roda', () => {
+  const { m } = semMerge();
+  const dir = baseNoutro(m);
+  renameSync(dir, `${dir} movida`);
+  assert.deepEqual(obedecer(m, saidaDoMerge(recusa(m, 'entrega_fora_da_raiz').mensagem)), [`git worktree remove '${dir}'`, 'git switch main', `git merge enabler/${ID}-b`]);
+  assert.equal(g(m.raiz, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main');
+  roda(m);
+});
+
+test('repeticao-no-mesmo-processo:a repetição relê os checkouts: recusa pela branch da raiz, raiz na base, roda', async () => {
   const m = raizNaOutra({ comCheckout: true });
   assert.equal((await emProcesso(m)).erro, 'raiz_em_outra_entrega');
   g(m.raiz, 'switch', '-q', 'main');

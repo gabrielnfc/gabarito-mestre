@@ -138,7 +138,7 @@
   {
     "nome": "T1r_id_padrao_fixo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "idDaBranch(branch, idPadraoDe(c.raiz))",
+    "de": "idDaBranch(branch, idPadrao)",
     "para": "idDaBranch(branch, '[A-Z]+-\\\\d+')",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-21-id-padrao\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -162,16 +162,16 @@
   {
     "nome": "T1u_nao_manda_ir_a_base",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "branch === base ? '' : `\\`git switch",
-    "para": "true ? '' : `\\`git switch",
+    "de": "const ir = branch === base ? [] :",
+    "para": "const ir = true ? [] :",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-10 \" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T1v_manda_ir_a_base_estando_nela",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "branch === base ? '' : `\\`git switch",
-    "para": "false ? '' : `\\`git switch",
+    "de": "const ir = branch === base ? [] :",
+    "para": "const ir = false ? [] :",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-11 \" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -314,8 +314,8 @@
   {
     "nome": "T1an_registro_sem_ir_a_base",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "irABase(branchDaRaiz(c), resolvida.base)",
-    "para": "''",
+    "de": "passosNaBase(c, branchDaRaiz(c), resolvida.base, lista)",
+    "para": "passosNaBase(c, resolvida.base, resolvida.base, lista)",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-19-fora-da-base\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -338,7 +338,7 @@
   {
     "nome": "T1aq_merge_mandado_na_branch_da_outra",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "rode \\`git switch ${paraShell(base)}\\` e repita`);",
+    "de": "rode ${passosNaBase(c, branch, base)} e repita`);",
     "para": "rode \\`git merge ${paraShell(base)}\\` e repita`);",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-21 \" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -389,6 +389,278 @@
     "de": "leio da raiz( principal)?$/",
     "para": "leio da raiz$/",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-16\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ba_r_le_o_config_em_silencio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) throw naoConferido(",
+    "para": "if (false) throw naoConferido(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-for-each-ref-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bb_refs_nao_lidas_passam",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin",
+    "para": "if (origin",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-for-each-ref-avisa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bc_arquivo_nao_lido_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": " || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) throw",
+    "para": ") throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-show-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bd_id_padrao_sem_a_conferencia_de_texto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (typeof v !== 'string' || v.length === 0 || v.length > 200) return PADROES.idPadrao;",
+    "para": "if (v === undefined || v.length === 0 || v.length > 200) return PADROES.idPadrao;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^id-padrao-invalido-numero\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1be_id_padrao_vazio_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "v.length === 0 || v.length > 200",
+    "para": "v.length > 200",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^id-padrao-invalido-vazio\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bf_id_padrao_de_200_nao_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "v.length > 200",
+    "para": "v.length >= 200",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^id-padrao-limite-200\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bg_id_padrao_de_201_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "v.length > 200",
+    "para": "v.length > 201",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^id-padrao-invalido-201\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bh_id_padrao_regex_invalida_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "  try { new RegExp(v); } catch { return PADROES.idPadrao; }\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^id-padrao-invalido-regex\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bi_nao_rele_a_raiz_no_fim",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (agora.head !== antes.head || agora.branch !== branch) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^raiz-muda-no-meio-outra-branch-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bj_rele_so_a_branch",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (agora.head !== antes.head || agora.branch",
+    "para": "if (agora.branch",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^raiz-muda-no-meio-commit-novo-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bk_rele_so_o_commit",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": " || agora.branch !== branch) {",
+    "para": ") {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^raiz-muda-no-meio-outra-branch-no-mesmo-commit-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bl_1a_foto_depois_do_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "  const antes = foto();\n  esquecerWorktrees(c.raiz); // processo longo: a repetição não decide pela lista de antes\n  const d = dirDoPlano(c.raiz, c.entrega); // a mesma escolha do `decidir`\n",
+    "para": "  esquecerWorktrees(c.raiz);\n  const d = dirDoPlano(c.raiz, c.entrega);\n  const antes = foto();\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^raiz-muda-no-meio-commit-na-escolha\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bm_foto_sem_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "timeout: PRAZO_GIT_PADRAO_MS, env: envDoGit() }",
+    "para": "env: envDoGit() }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^raiz-que-o-git-nao-le-parada\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bn_foto_com_o_ambiente_de_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "timeout: PRAZO_GIT_PADRAO_MS, env: envDoGit() }",
+    "para": "timeout: PRAZO_GIT_PADRAO_MS }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-3-git-dir-do-checkout\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bo_foto_do_checkout_de_quem_chama",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "['-C', c.raiz, 'rev-parse', 'HEAD'",
+    "para": "['-C', c.cwd, 'rev-parse', 'HEAD'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-3:\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bp_foto_que_falha_vira_excecao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "try { return fotoDaRaiz(c); } catch (e) {",
+    "para": "try { return fotoDaRaiz(c); } catch (e) {\n      throw e;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^raiz-que-o-git-nao-le-falha-no-comeco\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bq_head_solto_sem_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (refaz === null) ditos.push(`${b.caminho} (em HEAD solto)`);\n    else if (",
+    "para": "if (refaz === null) continue;\n    else if (",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-sem-rebase\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1br_rebase_de_outra_entrega_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "!refaz.startsWith('wt/') && idDaBranch(refaz, idPadrao) === c.entrega",
+    "para": "!refaz.startsWith('wt/')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bs_rebase_de_task_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "!refaz.startsWith('wt/') && idDaBranch(refaz",
+    "para": "idDaBranch(refaz",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bt_worktree_de_task_do_loop_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": " || b.caminho.startsWith(dasTasks)",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bu_pasta_que_sumiu_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": " || !existsSync(join(b.caminho, '.git'))) continue;",
+    "para": ") continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bv_avisa_com_a_entrega_no_principal",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "lido.motivo === 'principal' ? '' :",
+    "para": "false ? '' :",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bw_checkout_com_branch_entra_nos_soltos",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (b.branch !== null || b.caminho",
+    "para": "if (b.caminho",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-soma\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bx_a_raiz_em_head_solto_entra_nos_soltos",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "worktreesDe(c.raiz).blocos.slice(1)) {",
+    "para": "worktreesDe(c.raiz).blocos) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-9\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1by_o_aviso_dos_soltos_apaga_o_do_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "campos.aviso_plano = campos.aviso_plano === undefined ? soltos : `${campos.aviso_plano} | ${soltos}`;",
+    "para": "campos.aviso_plano = soltos;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-soma\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bz_so_o_rebase_merge_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "['rebase-merge', 'rebase-apply']",
+    "para": "['rebase-merge']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-rebase-apply\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ca_so_o_rebase_apply_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "['rebase-merge', 'rebase-apply']",
+    "para": "['rebase-apply']",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-rebase-merge\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cb_gitdir_relativo_lido_do_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const pastaGit = resolve(caminho, readFileSync(",
+    "para": "const pastaGit = resolve(readFileSync(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-rebase-ponteiro\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cc_nao_procura_a_base_noutro_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "worktreesDe(c.raiz).blocos?.find((b) => b.branch === base);",
+    "para": "undefined;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-r:\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cd_checkout_da_base_apagado_conta_como_vivo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const viva = noutro !== undefined && existsSync(join(noutro.caminho, '.git'));",
+    "para": "const viva = noutro !== undefined;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-apagado\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ce_merge_na_raiz_solta_e_nao_na_base",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "`\\`git ${viva ? `-C ${paraShell(noutro.caminho)} ` : ''}merge",
+    "para": "`\\`git merge",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-merge\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cf_a_raiz_fica_na_ponta_de_antes_do_merge",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "[...merges, `\\`git switch --detach ${paraShell(base)}\\``]",
+    "para": "[`\\`git switch --detach ${paraShell(base)}\\``, ...merges]",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-registro\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cg_nao_remove_o_registro_do_checkout_apagado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "[...soltar, `\\`git switch",
+    "para": "[`\\`git switch",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-apagado\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ch_config_nao_lido_fala_do_plano",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "throw naoConferido(origin.motivo, `de que entrega é a branch da raiz ${c.raiz}`);",
+    "para": "throw naoConferido(origin.motivo);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-show-recusa\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

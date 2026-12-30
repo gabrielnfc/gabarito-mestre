@@ -23,9 +23,10 @@
  * AS 3 PERGUNTAS DA RAIZ (GM-38 T1, REQ-ENT-3; `conferirRaiz`). O deploy roda no checkout principal: só com a decisão `subir`, e antes de qualquer evento ou comando, na ordem
  * R, P, C (R antes: a saída de P e de C manda fazer merge na raiz). R: a raiz está na branch de OUTRA entrega ⇒ `raiz_em_outra_entrega` (a base é conferida antes; HEAD solto e
  * branch sem id passam). P: o `decidir` leria o plano de outro checkout e ele difere ⇒ `plano_divergente`. C: a ponta de cada checkout secundário da entrega está contida no HEAD
- * da raiz; não ⇒ `entrega_fora_da_raiz`. Essas 3 seguem `FORMA_DA_RAIZ` (recusar, ou rodar com `aviso_raiz`). Não ter conseguido comparar recusa sempre: `plano_nao_conferido`, `git_falhou`.
- * LIMITES: arquivo não rastreado na raiz vai junto; branch nascida da de outra entrega leva o código dela; sem checkout da entrega (ou com ele em HEAD solto) nada é comparado;
- * mudança sem commit no checkout da entrega não barra.
+ * da raiz; não ⇒ `entrega_fora_da_raiz`. Essas 3 seguem `FORMA_DA_RAIZ` (recusar, ou rodar com `aviso_raiz`). Não ter conseguido comparar recusa sempre: `plano_nao_conferido`, `git_falhou`;
+ * raiz que mudou de branch ou de commit durante as perguntas também (`plano_nao_conferido`).
+ * LIMITES: arquivo não rastreado na raiz vai junto; branch nascida da de outra entrega leva o código dela; sem checkout da entrega nada é comparado; checkout em HEAD solto ou em
+ * rebase parado não é comparado, só citado em `aviso_plano`; mudança sem commit no checkout da entrega não barra; com a base em rebase parado noutro checkout, o `git switch <base>` da mensagem é recusado pelo git.
  *
  * EXECUÇÃO. `producao.acesso` ANTES de `entrega.inicio` (falha de append antes do deploy aborta sem rodar nada e sem `inicio` órfão); depois do
  * `inicio` nenhuma falha de append interrompe deploy, smoke nem rollback: entra em `avisos` e o rc é 1. Cada etapa é um processo com o grupo dele
@@ -46,10 +47,11 @@
  */
 import { execFileSync, spawn } from 'node:child_process';
 import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readdirSync, readFileSync, realpathSync, renameSync, unlinkSync, writeSync, constants } from 'node:fs';
-import { basename, dirname, join, relative } from 'node:path';
+import { basename, dirname, join, relative, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { idPadraoDe, lerBaseDaEntrega } from '../lib/config.mjs';
+import { lerBaseDaEntrega, lerConfigOrigin, MOTIVO_ORIGIN_CONFIG_NAO_LIDA, MOTIVO_ORIGIN_REFS_NAO_LIDAS } from '../lib/config.mjs';
+import { PADROES } from '../lib/git.mjs';
 import * as diario from '../dist/diario.js';
 import { decidirEntrega, lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { ordenar, proximaAcao } from '../dist/loop.js';
@@ -301,14 +303,25 @@ const paraShell = (s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : `'${s.replaceAll("'",
 const secundariosDe = (l) => (l.motivo === 'secundario' || l.motivo === 'varios' ? l.candidatos : []);
 /** A branch da raiz principal, da lista de worktrees já lida; `null` em HEAD solto. */
 const branchDaRaiz = (c) => worktreesDe(c.raiz).principal?.branch ?? null;
-/** "`git switch <base>` e " quando a raiz não está na base: o merge entra na base, nunca num commit solto ou noutra branch. */
-const irABase = (branch, base) => (branch === base ? '' : `\`git switch ${paraShell(base)}\` e `);
-const mergeDe = (cands) => cands.map((b) => `\`git merge ${paraShell(b.branch)}\``).join(' e ');
+/**
+ * Os comandos, na ordem e para rodar na raiz, que a levam à base com o merge de `cands` nela (sem `cands`, só levam à base): o merge entra na base, nunca num commit solto ou
+ * noutra branch. A base aberta noutro checkout não abre também na raiz (`git switch` recusa): o merge vai lá e a raiz fica em HEAD solto na ponta da base; se a pasta desse
+ * checkout sumiu, o registro dele sai antes.
+ */
+function passosNaBase(c, branch, base, cands = []) {
+  const noutro = branch === base ? undefined : worktreesDe(c.raiz).blocos?.find((b) => b.branch === base);
+  const viva = noutro !== undefined && existsSync(join(noutro.caminho, '.git'));
+  const merges = cands.map((b) => `\`git ${viva ? `-C ${paraShell(noutro.caminho)} ` : ''}merge ${paraShell(b.branch)}\``);
+  if (viva) return `${[...merges, `\`git switch --detach ${paraShell(base)}\``].join(' e ')} (a base ${base} está aberta em ${noutro.caminho})`;
+  const soltar = noutro === undefined ? [] : [`\`git worktree remove ${paraShell(noutro.caminho)}\``];
+  const ir = branch === base ? [] : [...soltar, `\`git switch ${paraShell(base)}\``];
+  return [...ir, ...merges].join(' e ');
+}
 
 /** As 2 saídas de quem tem um checkout da entrega fora da raiz: o merge, ou remover o checkout. */
 function saidasDoCheckout(c, cands, branch, base) {
   const remover = cands.map((b) => `\`git worktree remove ${paraShell(b.caminho)}\``).join(' e ');
-  return `em ${c.raiz}, se falta o merge: ${irABase(branch, base)}${mergeDe(cands)}; se a entrega já entrou por squash, rebase ou cherry-pick, ou se o checkout não será mesclado: ${remover}; depois repita`;
+  return `em ${c.raiz}, se falta o merge: ${passosNaBase(c, branch, base, cands)}; se a entrega já entrou por squash, rebase ou cherry-pick, ou se o checkout não será mesclado: ${remover}; depois repita`;
 }
 
 /**
@@ -327,7 +340,7 @@ function recusarRegistroNoSecundario(c, caminho) {
     ? `está commitado no checkout ${onde}: traga a branch à raiz`
     : `nem no checkout da entrega, ${onde}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita lá) e depois traga a branch à raiz`;
   const { resolvida } = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega });
-  throw new Falha('registro_nao_commitado', `${caminho} não está no git da raiz ${c.raiz}; ${estado}, em ${c.raiz}: ${irABase(branchDaRaiz(c), resolvida.base)}${mergeDe(lista)}; depois repita. A entrega não sobe sem o registro no HEAD da raiz`);
+  throw new Falha('registro_nao_commitado', `${caminho} não está no git da raiz ${c.raiz}; ${estado}, em ${c.raiz}: ${passosNaBase(c, branchDaRaiz(c), resolvida.base, lista)}; depois repita. A entrega não sobe sem o registro no HEAD da raiz`);
 }
 
 /** A ponta de `branch` está contida no HEAD da raiz? `{ sim }`, ou `{ causa }` quando não se sabe: só o rc 1 do git é "não". */
@@ -341,33 +354,86 @@ function contidaNaRaiz(c, branch) {
   }
 }
 
+/** O commit e a branch (`null` em HEAD solto) da raiz agora, pelo git e não pela lista guardada. Lança se o git falha ou vence o prazo. */
+function fotoDaRaiz(c) {
+  const saida = execFileSync('git', ['-C', c.raiz, 'rev-parse', 'HEAD', '--symbolic-full-name', 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: PRAZO_GIT_PADRAO_MS, env: envDoGit() });
+  const [head, ref] = saida.trim().split('\n');
+  return { head, branch: ref === 'HEAD' ? null : ref.replace(/^refs\/heads\//, '') };
+}
+
+/** `fluxo.idPadrao` de um config já lido: ausente, não texto, vazio, longo (> 200) ou regex inválida ⇒ o padrão (a regra de `idPadraoDe`, que relê o git e esconde a falha dele). */
+function idPadraoDoConfig(cfg) {
+  const v = cfg?.fluxo?.idPadrao;
+  if (typeof v !== 'string' || v.length === 0 || v.length > 200) return PADROES.idPadrao;
+  try { new RegExp(v); } catch { return PADROES.idPadrao; }
+  return v;
+}
+
+/** A branch que o rebase parado em `caminho` está refazendo, lida da pasta do git desse checkout; `null` sem rebase ou se não deu para ler. */
+function branchDoRebase(caminho) {
+  try {
+    const pastaGit = resolve(caminho, readFileSync(join(caminho, '.git'), 'utf8').replace(/^gitdir: /, '').trim());
+    const nome = ['rebase-merge', 'rebase-apply'].map((d) => join(pastaGit, d, 'head-name')).find((f) => existsSync(f));
+    return /^refs\/heads\/(.+)$/m.exec(readFileSync(nome, 'utf8'))?.[1] ?? null;
+  } catch { return null; }
+}
+
 /**
- * As 3 perguntas da raiz (ver o cabeçalho), na ordem R, P, C. Só lê. `forma` 'avisa' troca as 3 recusas de regra por `aviso_raiz`; não ter comparado recusa nas duas formas.
+ * Os checkouts secundários em HEAD solto que podem ser da entrega, e que por isso ninguém comparou com a raiz; '' sem nenhum. O rebase parado diz a branch dele, e a de outra
+ * entrega ou de task fica fora; HEAD solto sem rebase não diz de quem é, e entra. Fora também as worktrees de task do loop e a pasta que sumiu.
+ */
+function soltosSemComparar(c, idPadrao) {
+  const dasTasks = join(worktreesDe(c.raiz).principal.caminho, '.harness', 'worktrees') + sep;
+  const ditos = [];
+  for (const b of worktreesDe(c.raiz).blocos.slice(1)) {
+    if (b.branch !== null || b.caminho.startsWith(dasTasks) || !existsSync(join(b.caminho, '.git'))) continue;
+    const refaz = branchDoRebase(b.caminho);
+    if (refaz === null) ditos.push(`${b.caminho} (em HEAD solto)`);
+    else if (!refaz.startsWith('wt/') && idDaBranch(refaz, idPadrao) === c.entrega) ditos.push(`${b.caminho} (rebase parado de ${refaz})`);
+  }
+  return ditos.length === 0 ? '' : `não comparei com a raiz o checkout sem branch, que pode ter código ou plano da ${c.entrega}: ${ditos.join('; ')}`;
+}
+
+/**
+ * As 3 perguntas da raiz (ver o cabeçalho), na ordem R, P, C. Só lê. `forma` 'avisa' troca as 3 recusas de regra por `aviso_raiz`; não ter comparado recusa nas duas formas,
+ * e a raiz que mudou de branch ou de commit durante as perguntas também.
  * Devolve os campos a somar à saída (`aviso_plano`, `aviso_raiz`); a recusa leva o `aviso` da config e o `aviso_plano`.
  */
 function conferirRaiz(c, p, forma) {
   const { base } = p.config;
   const campos = {};
   const recusa = (erro, texto) => new Falha(erro, texto, { ...(p.aviso !== undefined ? { aviso: p.aviso } : {}), ...campos });
-  const naoConferido = (causa) => recusa('plano_nao_conferido', `não consegui conferir em que checkout está o plano da ${c.entrega} (${causa}): nada foi rodado nem gravado; repita (se continuar, resolva antes essa causa)`);
+  const naoConferido = (causa, oQue = `em que checkout está o plano da ${c.entrega}`) => recusa('plano_nao_conferido', `não consegui conferir ${oQue} (${causa}): nada foi rodado nem gravado; repita (se continuar, resolva antes essa causa)`);
   const avisos = [];
   const regra = (erro, texto) => {
     if (forma !== 'avisa') throw recusa(erro, `${texto}. Nada foi rodado nem gravado`);
     avisos.push(`${erro}: ${texto}`);
   };
+  const foto = () => {
+    try { return fotoDaRaiz(c); } catch (e) {
+      throw recusa('git_falhou', `não consegui ler a branch e o commit da raiz ${c.raiz} (${String(e.stderr ?? '').trim().split('\n').at(-1) || e.code || e.message}): nada foi rodado nem gravado; repita`);
+    }
+  };
+  const antes = foto();
   esquecerWorktrees(c.raiz); // processo longo: a repetição não decide pela lista de antes
   const d = dirDoPlano(c.raiz, c.entrega); // a mesma escolha do `decidir`
   const causa = () => d.aviso.replace(/: leio da raiz( principal)?$/, '');
   if (d.motivo === 'sem_git') throw naoConferido(causa());
   if (d.aviso !== null && d.motivo !== 'plano_ilegivel') campos.aviso_plano = d.aviso;
-  // `dirDoPlano` respondeu: a lista de checkouts e a forma do id já estão guardadas, e as 2 linhas abaixo leem a mesma foto
-  const cands = secundariosDe(checkoutParaLer(c.raiz, c.entrega));
+  // `dirDoPlano` respondeu: a lista de checkouts está guardada, e as 2 linhas abaixo leem a mesma. A forma do id não: o módulo dele não a devolve, e aqui o config é lido de novo
+  const lido = checkoutParaLer(c.raiz, c.entrega);
+  const cands = secundariosDe(lido);
   const branch = branchDaRaiz(c);
+  const origin = lerConfigOrigin(c.raiz);
+  if (origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) throw naoConferido(origin.motivo, `de que entrega é a branch da raiz ${c.raiz}`);
+  const idPadrao = idPadraoDoConfig(origin.cfg);
+  const soltos = lido.motivo === 'principal' ? '' : soltosSemComparar(c, idPadrao);
+  if (soltos !== '') campos.aviso_plano = campos.aviso_plano === undefined ? soltos : `${campos.aviso_plano} | ${soltos}`;
 
   // R. A base antes: o nome dela pode ter a forma de um id. Branch de task (`wt/…`) de outra entrega também conta: traz o código dela pela metade
-  const id = branch === base ? null : idDaBranch(branch, idPadraoDe(c.raiz));
+  const id = branch === base ? null : idDaBranch(branch, idPadrao);
   if (id !== null && id !== c.entrega) {
-    regra('raiz_em_outra_entrega', `a raiz ${c.raiz} está na branch ${branch}, da entrega ${id}, e o deploy da ${c.entrega} levaria o código dela junto: em ${c.raiz}, rode \`git switch ${paraShell(base)}\` e repita`);
+    regra('raiz_em_outra_entrega', `a raiz ${c.raiz} está na branch ${branch}, da entrega ${id}, e o deploy da ${c.entrega} levaria o código dela junto: em ${c.raiz}, rode ${passosNaBase(c, branch, base)} e repita`);
   }
 
   // P. O plano da raiz é o que o `decidir` leria?
@@ -391,6 +457,13 @@ function conferirRaiz(c, p, forma) {
     regra('entrega_fora_da_raiz', `a raiz ${c.raiz} (${branch === null ? 'em HEAD solto' : `na branch ${branch}`}) não contém o código da ${c.entrega} que está em ${fora.map((b) => `${b.caminho} (branch ${b.branch})`).join('; ')}: ${saidasDoCheckout(c, fora, branch, base)}`);
   }
   if (avisos.length > 0) campos.aviso_raiz = avisos.join(' | ');
+
+  // Por último, colado no 1º evento: a raiz ainda é a que respondeu? A branch é a da lista, que decidiu R
+  const agora = foto();
+  if (agora.head !== antes.head || agora.branch !== branch) {
+    const dita = (b, head) => `${b ?? 'HEAD solto'} em ${head.slice(0, 10)}`;
+    throw recusa('plano_nao_conferido', `a raiz ${c.raiz} mudou durante a conferência (era ${dita(branch, antes.head)}, agora é ${dita(agora.branch, agora.head)}): nada foi rodado nem gravado; repita`);
+  }
   return campos;
 }
 
