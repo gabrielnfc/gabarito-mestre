@@ -51,13 +51,14 @@ const GIT_ENV_PROIBIDO = [
 export function gitSeguro(args, cwd) {
   const env = { ...process.env };
   for (const k of GIT_ENV_PROIBIDO) delete env[k];
-  return comPrazoGit((prazo) => execFileSync('git', ['--no-replace-objects', ...args], {
+  const abrir = (prazo) => execFileSync('git', ['--no-replace-objects', ...args], {
+    ...prazo,
     cwd,
     env,
     encoding: 'utf8',
     stdio: ['ignore', 'pipe', 'ignore'],
-    ...prazo,
-  }));
+  });
+  return comPrazoGit(abrir);
 }
 
 /** Cópia de `v` sem nenhuma chave `permitidos` em qualquer aninhamento (fonte local não concede permissão). */
