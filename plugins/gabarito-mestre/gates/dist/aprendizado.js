@@ -128,9 +128,13 @@ function projetarVigentes(porEntrega                       , valido             
   return [...todos.entries()].filter(([k]) => !removidos.has(k)).map(([, v]) => v).sort(maisRecenteAntes);
 }
 
-/** Só D, com `entra_em` incluindo o destino (comparação exata: `brief:revisor` não traz `brief:implementador`). */
+/**
+ * Só D, com `entra_em` incluindo o destino (comparação exata: `brief:revisor` não traz `brief:implementador`). Exceção (REQ-APR-6):
+ * quem corrige também implementa, então `brief:correcao` traz as dele e as de `brief:implementador`, cada regra 1 vez, na ordem de entrada.
+ */
 export function paraDestino(v                      , destino        )                       {
-  return v.filter((a) => a.status === 'D' && a.entra_em.includes(destino));
+  const destinos = destino === 'brief:correcao' ? [destino, 'brief:implementador'] : [destino];
+  return v.filter((a) => a.status === 'D' && destinos.some((d) => a.entra_em.includes(d)));
 }
 
 /** Entregas posteriores (menor `ts` > `ts` do M) a partir das quais um M sem substituto vira aviso: `> 2` (REQ-APR-4). */

@@ -507,6 +507,82 @@ describe('T13 doctor — aprendizado sem destino, onboarding não detectado, sem
     assert.equal(av.length, 1);
     assert.match(av[0], /dist\/ do núcleo não carregou/);
     assert.doesNotMatch(av[0].split('aprendizado não conferido;')[1], /node |\.mjs/, 'a orientação da evidência também não manda colar comando (FX3)');
+    const papel = saida.resultados.find((x) => x.id === 'papel-sem-regra');
+    assert.deepEqual([papel.found, papel.evidence], [true, 'não conferido: dist/ do núcleo não carregou'], 'sem núcleo não afirma que os papéis estão bem, nem repete o aviso do item vizinho');
+  });
+
+  // ── GM-38 T7 (#226, REQ-APR-6): papel sem nenhuma regra enquanto outro tem ──
+  const regra = (dir, seq, entra_em, status = 'D', entrega = 'GM-1') =>
+    grava(dir, entrega, 'loop', 'aprendizado', { tipo: 'E', status, gatilho: null, evidencia: { eventos: [{ sessao: 'loop', seq: 1 }] }, regra: `regra ${seq}`, entra_em }, seq);
+  const comRegras = (...destinos) => {
+    const dir = base();
+    grava(dir, 'GM-1', 'loop', 'loop.iniciar', {}, 0);
+    destinos.forEach((d, i) => regra(dir, i + 1, d));
+    return dir;
+  };
+
+  test('doctor-avisa-papel-vazio: revisor com zero e implementador com 2 ⇒ 1 aviso com o nome do papel; gravar a regra dele cala; o nível não muda', () => {
+    const dir = comRegras(['brief:implementador'], ['instantaneo', 'brief:implementador']);
+    const out = doctor.run(dir);
+    assert.deepEqual(avisosDe(out, 'papel-sem-regra'), ['papel-sem-regra: nenhuma regra vigente para o papel revisor nos diários lidos (implementador: 2, correcao: 2); a próxima lição que valer para ele leva brief:revisor em entra_em']);
+    assert.equal(achado(out, 'papel-sem-regra').level, 'warn');
+    assert.equal(achado(out, 'papel-sem-regra').rule, 'REQ-APR-6');
+    regra(dir, 3, ['brief:revisor']);
+    const depois = doctor.run(dir);
+    assert.deepEqual(avisosDe(depois, 'papel-sem-regra'), []);
+    assert.deepEqual([achado(depois, 'papel-sem-regra').found, achado(depois, 'papel-sem-regra').evidence], [true, 'implementador: 2, revisor: 1, correcao: 2']);
+    const semNada = doctor.run(comRegras());
+    for (const o of [out, depois]) {
+      assert.equal(o.alcancado, semNada.alcancado);
+      assert.deepEqual(o.novasFaltando, semNada.novasFaltando);
+    }
+    const rc = (d) => spawnSync(process.execPath, [SCRIPT], { cwd: d, encoding: 'utf8' }).status;
+    assert.equal(rc(comRegras(['brief:implementador'])), rc(comRegras()), 'o aviso não muda o rc');
+  });
+
+  test('doctor-papel-vazio-dois-papeis: só o revisor com regra ⇒ 1 aviso só, com os 2 papéis vazios', () => {
+    const av = avisosDe(doctor.run(comRegras(['brief:revisor'])), 'papel-sem-regra');
+    assert.deepEqual(av, ['papel-sem-regra: nenhuma regra vigente para os papéis implementador, correcao nos diários lidos (revisor: 1); a próxima lição que valer para eles leva brief:implementador, brief:correcao em entra_em']);
+  });
+
+  test('doctor-papel-vazio-so-correcao: regra só em brief:correcao não serve ao implementador', () => {
+    const av = avisosDe(doctor.run(comRegras(['brief:correcao'], ['brief:revisor'])), 'papel-sem-regra');
+    assert.equal(av.length, 1);
+    assert.match(av[0], /para o papel implementador nos diários lidos \(revisor: 1, correcao: 1\)/);
+  });
+
+  test('doctor-papel-vazio-calado: todos com zero (sem diário, só M, só instantaneo) ou todos com regra ⇒ nenhum aviso', () => {
+    const soM = comRegras();
+    regra(soM, 1, ['brief:implementador'], 'M');
+    const casos = { 'sem diário': base(), 'sem regra': comRegras(), 'só M': soM, 'só instantaneo e spec': comRegras(['instantaneo', 'spec']) };
+    for (const [nome, dir] of Object.entries(casos)) {
+      const out = doctor.run(dir);
+      assert.deepEqual(avisosDe(out, 'papel-sem-regra'), [], nome);
+      assert.deepEqual([achado(out, 'papel-sem-regra').found, achado(out, 'papel-sem-regra').evidence], [true, 'implementador: 0, revisor: 0, correcao: 0'], nome);
+    }
+    assert.deepEqual(avisosDe(doctor.run(comRegras(['brief:implementador', 'brief:revisor'])), 'papel-sem-regra'), []);
+  });
+
+  test('doctor-papel-vazio-so-vigente-e-a-arvore-inteira: a regra substituída não conta; a de outra entrega conta', () => {
+    const dir = comRegras(['brief:implementador'], ['brief:revisor']);
+    grava(dir, 'GM-1', 'loop', 'aprendizado', { tipo: 'E', status: 'D', gatilho: null, evidencia: { eventos: [{ sessao: 'loop', seq: 1 }] }, regra: 'no lugar da do revisor', entra_em: ['brief:implementador'], substitui: { sessao: 'loop', seq: 3 } }, 5);
+    assert.match(avisosDe(doctor.run(dir), 'papel-sem-regra').join('\n'), /papel revisor .*implementador: 2/);
+    grava(dir, 'GM-2', 'loop', 'loop.iniciar', {}, 6);
+    regra(dir, 7, ['brief:revisor'], 'D', 'GM-2');
+    assert.deepEqual(avisosDe(doctor.run(dir), 'papel-sem-regra'), []);
+  });
+
+  test('doctor-papel-vazio-diario-ilegivel: o diário torto é do item vizinho; os papéis saem dos que foram lidos', () => {
+    const dir = comRegras(['brief:implementador']);
+    arq(dir, '.harness/entregas/GM-8/events.s1.jsonl', '{ torto\n');
+    const out = doctor.run(dir);
+    assert.match(avisosDe(out, 'aprendizado-sem-destino').join('\n'), /GM-8 ilegível/);
+    assert.match(avisosDe(out, 'papel-sem-regra').join('\n'), /papel revisor nos diários lidos/);
+  });
+
+  test('doctor-papel-vazio-sem-comando: o texto do item não manda colar comando (FX3)', () => {
+    const r = achado(doctor.run(comRegras(['brief:implementador'])), 'papel-sem-regra');
+    for (const t of [r.evidence, r.fix, r.label]) assert.doesNotMatch(t, COMANDO_PARA_COLAR);
   });
 
   test('onboarding-ausente-x-corrompido: ausente calado; corrompido e config inválida avisam a leitura', () => {
