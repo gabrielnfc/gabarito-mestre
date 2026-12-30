@@ -2489,6 +2489,8 @@ test('changelog-291-frases-medidas: cada frase de "Muda", "Para quem já usa", "
   em291('Volta', 'com o plano da entrega só no outro checkout, o `proxima`, o `abrir`, o `concluir` e o `registro` respondem `plano_ausente`');
   em291('Volta', 'Antes de voltar, integre ou feche as tasks abertas: a 2.9.0 não acha a worktree nova, e o conselho dela termina em `branch_existe`.');
   em291('Volta', 'lista o banco da worktree nova como órfão;');
+  em291('Volta', 'Na 2.9.1 o `concluir`, o `veredito`, o `integrar` e o `fechar` acham a worktree nova: `nova-a-mao-conclui-e-fecha` e `nova-a-mao-veredito-e-integra` (`loop-dois-caminhos.test.mjs`).');
+  assert.ok(existeTeste291('nova-a-mao-conclui-e-fecha', 'loop-dois-caminhos.test.mjs') && existeTeste291('nova-a-mao-veredito-e-integra', 'loop-dois-caminhos.test.mjs'));
 
   // Limites declarados, cada um medido ou escrito como não medido
   const lim = [
@@ -2508,7 +2510,7 @@ test('changelog-291-frases-medidas: cada frase de "Muda", "Para quem já usa", "
     'o config de `origin` é lido sem prazo. Se for lento já na 1ª leitura, a procura nem começa e vale a raiz, com aviso; se for rápido na 1ª e lento depois, o comando passa do orçamento.',
     'o `aprovar` com 6 entregas e 0,8 s por git ficou em 9 a 10 s, como na 2.9.0, e o `responder` que recusa, com 0,8 s em todo git e config em `origin`, em 9,9 a 11,5 s contra 9,1 s (prazo do hook: 10 s); não repetido na versão final. Destino: 2.9.2',
     '- O `for-each-ref` e o `show` do config, na procura do `encerrar`, não têm prazo: com o git travado ali, o hook morre em 10 s, como na 2.9.0 quando a prova roda. Não medido.',
-    'o `encerrar` encerrou nas 3); a sonda não ficou guardada como teste.',
+    'não se repetiu numa sonda de 3 cenas desta versão (sem sobra, com o arquivo e com a pasta sem `gitdir`: o `encerrar` encerrou nas 3); a sonda não ficou guardada como teste.',
     'O `mutacoes`, rodado de dentro de uma worktree antiga em HEAD solto, com `--entrega` de outra entrega, grava na entrega pedida',
     'Medido só na função, não no Stop real.',
     'o commit do registro de B entra nela, com aviso (a 2.9.0 também commitava, sem aviso); e o diário de B só no outro checkout dá o registro todo em "nenhum", sem aviso.',

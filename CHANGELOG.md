@@ -48,7 +48,7 @@ A 2.9.0 lê o diário da 2.9.1: nenhum tipo e nenhum campo novo entra nele. O qu
 - abre a worktree no caminho antigo, e a task de mesmo nome de outra entrega recusa com `worktree_existe`;
 - com a marca morta e a trava de um gate vivo ao lado, mede sem olhar a trava e deixa o arquivo dela como estava.
 
-Antes de voltar, integre ou feche as tasks abertas: a 2.9.0 não acha a worktree nova, e o conselho dela termina em `branch_existe`.
+Antes de voltar, integre ou feche as tasks abertas: a 2.9.0 não acha a worktree nova, e o conselho dela termina em `branch_existe`. Na 2.9.1 o `concluir`, o `veredito`, o `integrar` e o `fechar` acham a worktree nova: `nova-a-mao-conclui-e-fecha` e `nova-a-mao-veredito-e-integra` (`loop-dois-caminhos.test.mjs`).
 
 ### Limites declarados
 
