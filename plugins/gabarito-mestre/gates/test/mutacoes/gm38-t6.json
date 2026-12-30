@@ -1,0 +1,154 @@
+[
+  {
+    "nome": "T6a_gitSeguro_sem_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  return comPrazoGit(abrir);",
+    "para": "  return abrir({});",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 5\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b_guarda_tambem_a_leitura_que_falhou",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "  if (lido.motivo !== MOTIVO_ORIGIN_REFS_NAO_LIDAS && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(",
+    "para": "  origens.set(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 4\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6b2_guarda_a_falha_do_arquivo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": " && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(",
+    "para": ") origens.set(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 4\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6c_prazo_vencido_no_show_vira_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "motivo: MOTIVO_ORIGIN_CONFIG_NAO_LIDA }; // sem resposta",
+    "para": "motivo: 'harness.config.json ausente em origin/HEAD' }; // sem resposta",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 3\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6c2_prazo_vencido_nas_refs_vira_sem_refs",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "motivo: MOTIVO_ORIGIN_REFS_NAO_LIDAS };",
+    "para": "motivo: 'sem refs/remotes/origin/HEAD' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 2\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6d_o_orcamento_nao_desconta_o_tempo_gasto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
+    "de": "orcamento.fim - performance.now();",
+    "para": "orcamento.totalMs;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 5\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6e_orcamento_esgotado_abre_processo_sem_limite",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
+    "de": "  if (resta < 1) throw",
+    "para": "  if (resta < 1) return abrir({});\n  if (false) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 7\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6f_esquecerWorktrees_nao_esquece_o_config",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+    "de": "  esquecerConfigOrigin(raiz);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 11\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6g_o_git_do_cli_do_loop_ganha_o_prazo_por_chamada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "maxBuffer: 64 * 1024 * 1024, ...prazo }), { soOrcamento: true })",
+    "para": "maxBuffer: 64 * 1024 * 1024, ...prazo }))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"o prazo por chamada não chega\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6h_o_erro_de_prazo_sai_sem_o_codigo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
+    "de": "Object.assign(new Error(texto), { code: PRAZO_GIT })",
+    "para": "new Error(texto)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 7\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6i_a_sonda_de_nao_e_repositorio_sem_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "LANGUAGE: 'C' }, ...prazo }), { soOrcamento: true });",
+    "para": "LANGUAGE: 'C' } }), { soOrcamento: true });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"a sonda de\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6j_o_git_da_lib_ganha_o_prazo_por_chamada",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/git.mjs",
+    "de": "...prazo }), { soOrcamento: true })",
+    "para": "...prazo }))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"o prazo por chamada não chega\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6k_o_guardado_sai_sem_copia",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "return structuredClone(guardado);",
+    "para": "return guardado;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"quem muda o objeto\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6l_o_primeiro_lido_e_o_proprio_guardado",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "origens.set(chave, structuredClone(lido));",
+    "para": "origens.set(chave, lido);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"quem muda o objeto\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6m_raiz_vazia_recebe_o_config_do_cwd",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": " || raiz === '') return lerOriginDoGit",
+    "para": ") return lerOriginDoGit",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"raiz vazia\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6n_show_sem_resposta_ainda_gasta_a_listagem",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "    if (e?.code === PRAZO_GIT) return {",
+    "para": "    if (false) return {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 3\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6o_head_sem_resposta_vira_sem_base",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "vencido: e?.code === PRAZO_GIT };",
+    "para": "vencido: false };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"o show do HEAD\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6p_o_aviso_da_lista_perde_o_ETIMEDOUT",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+    "de": "    if (e?.code === PRAZO_GIT) e.code = 'ETIMEDOUT';\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"o aviso da lista\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6q_ultimo_milissegundo_arredonda_para_sem_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
+    "de": "  if (resta < 1) throw",
+    "para": "  if (resta <= 0) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"menos de 1 ms\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]
