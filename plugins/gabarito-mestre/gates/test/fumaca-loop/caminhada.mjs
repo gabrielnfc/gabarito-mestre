@@ -236,7 +236,8 @@ export async function caminhar(opcoes) {
   const memoria = { rodada: {} }; // o /clear zera
   const achadosVistos = new Set();
   const vistos = { vazioFeito: false, specs: 0, achados: 0, mutacoesVermelhas: 0, retomadas: [] };
-  const wtDe = (task) => join(REAL, '.harness/worktrees', task);
+  // A worktree no disco: `<entrega>/<task>` se existe, senão `<task>` (onde o `abrir` cria hoje).
+  const wtDe = (task) => [join(REAL, '.harness/worktrees/GM-99', task), join(REAL, '.harness/worktrees', task)].find((p) => existsSync(p)) ?? join(REAL, '.harness/worktrees', task);
   // TMPDIR da task: o que o `abrir` devolveu em `env`, nunca um caminho escrito à mão (D2). `tmpdirAntigo` é o controle: o caminho da r6.
   const tmpDaTask = {};
   const tmpDe = (task) => (o.tmpdirAntigo === true ? join(wtDe(task), '.tmp-gabarito') : tmpDaTask[task]);
@@ -311,7 +312,7 @@ export async function caminhar(opcoes) {
     else def(`item ${task} ${papel} sem o spec do topo do plano: ${JSON.stringify(item.spec)}`);
     if (papel === 'correcao') {
       // D2: o /clear apaga o que o revisor disse; o item carrega o caminho e o arquivo tem que existir e ter texto (conta por rodada, não por despacho)
-      if (typeof item.achados === 'string' && !new RegExp(`/\\.harness/worktrees/${task}/\\.tmp-gabarito/review-r\\d+\\.md$`).test(item.achados)) def(`correcao ${task}: achados fora de .tmp-gabarito/review-r<rodada>.md da worktree: ${item.achados}`);
+      if (typeof item.achados === 'string' && !new RegExp(`${wtDe(task).slice(REAL.length).replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}/\\.tmp-gabarito/review-r\\d+\\.md$`).test(item.achados)) def(`correcao ${task}: achados fora de .tmp-gabarito/review-r<rodada>.md da worktree: ${item.achados}`);
       if (typeof item.achados === 'string' && existsSync(item.achados) && readFileSync(item.achados, 'utf8').trim() !== '') { achadosVistos.add(item.achados); vistos.achados = achadosVistos.size; }
       else def(`correcao ${task} sem achados legíveis no item (${JSON.stringify(item.achados)})`);
     }

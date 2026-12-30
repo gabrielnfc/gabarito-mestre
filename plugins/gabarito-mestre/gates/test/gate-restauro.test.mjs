@@ -79,7 +79,9 @@ function amb({ comando, conferir, entradas } = {}) {
 function processoVivo() {
   const p = spawn('sleep', ['120'], { stdio: 'ignore' });
   vivos.push(p);
-  const l = lerProcesso(p.pid);
+  // GM-37 T16 (REQ-GAT-5): leitura ilegível (o `ps` passou do corte de 1,5 s sob carga) é relida, por contagem (até 10), nunca por tempo; vivo e morto não são relidos
+  let l = lerProcesso(p.pid);
+  for (let i = 1; i < 10 && l.estado === 'ilegivel'; i++) l = lerProcesso(p.pid);
   assert.equal(l.estado, 'vivo');
   return { pid: p.pid, inicio: l.inicio, matar: () => new Promise((ok) => { p.once('exit', ok); p.kill('SIGKILL'); }) };
 }

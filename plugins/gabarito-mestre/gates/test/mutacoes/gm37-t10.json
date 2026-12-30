@@ -1,0 +1,1162 @@
+[
+  {
+    "nome": "T10a_a_mensagem_nao_entra_no_relato",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "...caber(cab, t.linhas)",
+    "para": "...caber(cab, [])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-traz-a-mensagem test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10b_sem_teto_de_falhas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "mostrar.slice(0, TETO_FALHAS).entries()",
+    "para": "mostrar.entries()",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-corta-no-teto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10c_sem_teto_de_linhas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "total <= TETO_LINHAS && ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10d_a_mensagem_vai_para_o_nome_de_outro",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "limpoTxt(t.nome, Infinity)",
+    "para": "limpoTxt(mostrar[(i + 1) % mostrar.length].nome, Infinity)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-mensagem-no-nome-certo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10e_sem_teto_de_bytes",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": " && bytesDe(cheias) <= TETO_BYTES) return cheias;",
+    "para": ") return cheias;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-bytes-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10f_teto_de_bytes_2047",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_BYTES = 2048",
+    "para": "TETO_BYTES = 2047",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-bytes-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10g_teto_de_bytes_2049",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_BYTES = 2048",
+    "para": "TETO_BYTES = 2049",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-bytes-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10h_teto_de_falhas_9",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TETO_FALHAS = 8",
+    "para": "const TETO_FALHAS = 9",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-falhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10i_teto_de_falhas_7",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TETO_FALHAS = 8",
+    "para": "const TETO_FALHAS = 7",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-falhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10j_teto_de_linhas_31",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_LINHAS = 30",
+    "para": "TETO_LINHAS = 31",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10k_teto_de_linhas_29",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_LINHAS = 30",
+    "para": "TETO_LINHAS = 29",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10l_corte_deixa_a_linha_do_corte_de_fora_do_teto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "Math.min(TETO_LINHAS - 1, total - 1)",
+    "para": "Math.min(TETO_LINHAS, total - 1)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10m_ultimas_41",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "ULTIMAS_LINHAS = 40",
+    "para": "ULTIMAS_LINHAS = 41",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10n_ultimas_39",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "ULTIMAS_LINHAS = 40",
+    "para": "ULTIMAS_LINHAS = 39",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10o_ultimas_so_6",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "slice(-ULTIMAS_LINHAS)",
+    "para": "slice(-6)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-traz-40-linhas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10p_ultimas_com_quebra_final",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const fim = String(out).trimEnd();",
+    "para": "const fim = String(out);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-limite-de-40 test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10q_resto_conta_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (mostrar.length > TETO_FALHAS)",
+    "para": "if (mostrar.length >= TETO_FALHAS)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-falhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10r_resto_conta_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "mostrar.length - TETO_FALHAS} falha",
+    "para": "mostrar.length} falha",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-corta-no-teto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10s_red_conhecido_entra_no_trecho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "novos.length ? novos : todos",
+    "para": "todos",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-red-conhecido-nao-traz-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10t_red_nunca_filtra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "todos.filter((t) => !red.has(t.nome))",
+    "para": "todos",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-red-conhecido-nao-traz-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10u_so_novos_sem_fallback",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "novos.length ? novos : todos",
+    "para": "novos",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-novo-so-red-mostra-todas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v_gate_nao_passa_o_red",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${motivo}`);\n      relato.push(...detalheDaFalha(s.out, red));",
+    "para": "${motivo}`);\n      relato.push(...detalheDaFalha(s.out));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-red-conhecido-nao-traz-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10w_sem_limpeza",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "limpoTxt(v, Infinity)",
+    "para": "String(v)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-limpeza-do-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10z_tap_sem_yaml",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${m[1]}  ---`) continue",
+    "para": "${m[1]}  --x`) continue",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-tap-traz-a-mensagem test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10za_tap_com_ruido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "|type|location): /",
+    "para": "): /",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-tap-traz-a-mensagem test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zb_tap_sem_local",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "loc ? loc[1] : null",
+    "para": "null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-tap-traz-a-mensagem test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zc_spec_perde_o_trecho_anterior",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (loc) { fecha(); atual",
+    "para": "if (loc) { atual",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vermelho-mesmo-nome-em-dois-arquivos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zd_spec_sem_aparar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "atual?.nome && aparar(atual.linhas).length",
+    "para": "atual?.nome",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trecho-sem-linha-vazia-no-fim test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ze_tap_sem_aparar_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (!util.length) continue;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-sem-corpo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zf_tap_bloco_sem_fim",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);\n    if (fim < 0) continue;",
+    "para": "let fim = linhas.findIndex((l, j) => j > i + 1 && l === `${m[1]}  ...`);\n    if (fim < 0) fim = linhas.length;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-sem-corpo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zg_spec_sem_test_at_junta_as_falhas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "          if (atual?.nome) fecha();\n          atual ??=",
+    "para": "          atual ??=",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-spec-sem-linha-test-at test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zh_spec_sem_test_at_perde_o_local_nulo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "atual ??= { nome: null, local: null, linhas: [] };",
+    "para": "atual = { nome: null, local: null, linhas: [] };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-spec-sem-linha-test-at test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10zi_spec_corpo_antes_do_nome",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "} else if (atual?.nome) atual.linhas.push(l);",
+    "para": "} else if (atual) atual.linhas.push(l);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-spec-sem-linha-test-at test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10aa_vazio_poe_linha_no_relato",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "fim === '' ? [] : ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-vazio-nao-poe-linha-no-relato test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ab_branco_no_meio_sai_com_espaco",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "(MARGEM + s).trimEnd()",
+    "para": "MARGEM + s",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-limite-de-40 test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ac_ultimas_corta_em_299",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "pontos(t) <= n ?",
+    "para": "pontos(t) < n ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-linha-longa-cortada test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ad_ultimas_teto_de_linha_299",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_LINHA = 300",
+    "para": "TETO_LINHA = 299",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-linha-longa-cortada test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ae_corte_diz_numero_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "mais ${pontos(t) - n} caractere(s)]`",
+    "para": "mais ${pontos(t)} caractere(s)]`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-linha-longa-cortada test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10af_sem_linha_pela_metade",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (k + 1 + depois.length <= TETO_LINHAS) {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-linha-longa-cortada-diz-de-quanto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ag_pela_metade_diz_numero_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "[cortada: mais ${n - h} caractere(s)]`;\n      if (bytesDe",
+    "para": "[cortada: mais ${n} caractere(s)]`;\n      if (bytesDe",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-linha-longa-cortada-diz-de-quanto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ah_pela_metade_passa_das_30_linhas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (k + 1 + depois.length <= TETO_LINHAS) {",
+    "para": "if (k + 1 <= TETO_LINHAS + 5) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ai_pela_metade_passa_dos_2kb",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (bytesDe([...base, parte, ...depois]) <= TETO_BYTES) return",
+    "para": "if (true) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-linha-longa-cortada-diz-de-quanto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10aj_resto_apos_a_metade_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "...depois]) <= TETO_BYTES) return [...base, parte, ...depois];",
+    "para": "...depois]) <= TETO_BYTES) return [...base, parte, aviso(resto)];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-linha-longa-cortada-diz-de-quanto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ak_resto_apos_a_metade_conta_a_do_corte",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const depois = resto > 1 ? [aviso(resto - 1)] : [];",
+    "para": "const depois = resto > 1 ? [aviso(resto)] : [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-linha-longa-cortada-diz-de-quanto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10al_canario_nao_troca_a_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "return recusaCanario(t) === null ? t : OMITIDA; };",
+    "para": "return t; };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-na-linha-do-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10am_canario_le_so_100",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "return recusaCanario(t) === null ? t : OMITIDA; };",
+    "para": "return recusaCanario(t.slice(0, 100)) === null ? t : OMITIDA; };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-na-ponta-do-corte test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10an_canario_nao_olha_o_cabecalho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${recusaCanario(`${nomeCheio} ${localCheio}`) === null ? `${nome}${local}` : OMITIDA}",
+    "para": "${nome}${local}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ao_canario_nao_olha_os_nomes_da_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": ".map(semSegredo).join(' | ')",
+    "para": ".join(' | ')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-no-nome-e-no-fallback test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ap_canario_nao_olha_as_6_ultimas_da_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": ".map(semSegredo).join(' / ')",
+    "para": ".join(' / ')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-no-nome-e-no-fallback test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10aq_sem_canario_diz_nada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "return ['  detalhe da falha omitido: o canário de segredo não carregou (dist/diario.js ausente, ilegível ou sem recusaCanario; rode node gates/scripts/build.mjs)'];",
+    "para": "return [];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-canario-nao-leva-linha-da-saida test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ar_sem_canario_deixa_a_saida_passar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (recusaCanario === null) return [",
+    "para": "if (recusaCanario === null) recusaCanario = () => null; if (false) return [",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-canario-nao-leva-linha-da-saida test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10as_modulo_sem_a_funcao_vira_funcao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (typeof m.recusaCanario === 'function') recusaCanario = m.recusaCanario;",
+    "para": "recusaCanario = m.recusaCanario;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-canario-nao-leva-linha-da-saida test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10at_pai_do_tap_vira_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (corpo.includes(\"failureType: 'subtestsFailed'\")) continue;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pai-nao-e-falha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10au_pai_do_tap_so_no_mais_fundo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "corpo.includes(\"failureType: 'subtestsFailed'\")",
+    "para": "false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pai-misturado-com-folha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10aw_linha_de_coluna_0_nao_fecha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "!/^✖ /.test(l) && atual?.nome) fecha();",
+    "para": "false) fecha();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duas-corridas-no-mesmo-comando test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ba_saida_anterior_em_todo_trecho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (atual.linhas.length === 1 && SO_TEST_FAILED.test(atual.linhas[0])) {",
+    "para": "if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-falha-comum-nao-ganha-saida-anterior test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bb_saida_anterior_so_com_um_so_test_failed",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (atual.linhas.length === 1 && SO_TEST_FAILED.test(atual.linhas[0])) {",
+    "para": "if (SO_TEST_FAILED.test(atual.linhas[0]) && atual.linhas.length < 99) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-para-na-linha-da-arvore test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bc_saida_anterior_41",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "ULTIMAS_ANTES = 40",
+    "para": "ULTIMAS_ANTES = 41",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-arquivo-que-nao-carrega test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bd_saida_anterior_39",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "ULTIMAS_ANTES = 40",
+    "para": "ULTIMAS_ANTES = 39",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-arquivo-que-nao-carrega test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10be_saida_anterior_nao_para_na_arvore",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "(x) => /^(?:✔|✖|▶|ℹ|﹣) /.test(x)",
+    "para": "(x) => false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-para-na-linha-da-arvore test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bf_saida_anterior_do_tap_em_todo_trecho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (corpo.some((l) => SO_TEST_FAILED.test(l))) {",
+    "para": "if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-falha-comum-nao-ganha-saida-anterior test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bg_saida_anterior_do_tap_nao_para",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "(x) => !x.startsWith(`${m[1]}# `) || x.startsWith(`${m[1]}# Subtest: `)",
+    "para": "(x) => false",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-para-na-linha-da-arvore test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bh_saida_anterior_do_tap_cola_o_prefixo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "(x) => x.slice(m[1].length + 2))",
+    "para": "(x) => x)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-para-na-linha-da-arvore test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bi_rc0_com_fail_sem_trecho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "declara fail ${declaradas} (${seg}s)`); relato.push(...detalheDaFalha(s.out, red)); }",
+    "para": "declara fail ${declaradas} (${seg}s)`); }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-rc0-com-fail-declarado-traz-o-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bj_nome_sem_limpeza",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "limpoTxt(t.nome, Infinity).trimEnd()",
+    "para": "String(t.nome)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cabecalho-limpo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bk_local_sem_limpeza",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "limpoTxt(t.local, Infinity)",
+    "para": "String(t.local)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cabecalho-limpo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bl_nome_corta_em_199",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_NOME = 200",
+    "para": "TETO_NOME = 199",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-e-local-longos-cortados-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bm_nome_corta_em_201",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "TETO_NOME = 200",
+    "para": "TETO_NOME = 201",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-e-local-longos-cortados-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bn_nome_sem_marcador",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const nome = cortarLinha(nomeCheio, TETO_NOME);",
+    "para": "const nome = [...nomeCheio].slice(0, TETO_NOME).join('');",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-e-local-longos-cortados-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bo_nome_com_controle_no_fim_deixa_espaco",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "limpoTxt(t.nome, Infinity).trimEnd()",
+    "para": "limpoTxt(t.nome, Infinity)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cabecalho-limpo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bp_linha_com_controle_no_fim_conta_no_corte",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const t = limpoTxt(v, Infinity).trimEnd();",
+    "para": "const t = limpoTxt(v, Infinity);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-resumo-linha-longa-cortada test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bq_30_linhas_ja_cortam",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "total <= TETO_LINHAS && ",
+    "para": "total < TETO_LINHAS && ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10br_2048_bytes_ja_cortam",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "bytesDe(cheias) <= TETO_BYTES) return cheias;",
+    "para": "bytesDe(cheias) < TETO_BYTES) return cheias;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-bytes-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bs_pela_metade_nao_na_ultima_vaga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (k + 1 + depois.length <= TETO_LINHAS) {",
+    "para": "if (k + 1 + depois.length < TETO_LINHAS) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trinta-linhas-com-a-ultima-pela-metade test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bt_pela_metade_nao_nos_2048_exatos",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (bytesDe([...base, parte, ...depois]) <= TETO_BYTES) return",
+    "para": "if (bytesDe([...base, parte, ...depois]) < TETO_BYTES) return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trinta-linhas-com-a-ultima-pela-metade test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bu_saida_anterior_sem_conferir_a_arvore_antes_da_secao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "x.startsWith(`✖ ${atual.nome} (`)",
+    "para": "x.startsWith(`✖ ${atual.nome} (`) || true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-spec-bordas-da-leitura test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bv_secao_na_1a_linha_nao_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (sec >= 0) {",
+    "para": "if (sec > 0) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-spec-bordas-da-leitura test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bw_pela_metade_sem_1_caractere",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "h >= 1; h--",
+    "para": "h >= 2; h--",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-corte-por-bytes-varrido test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bx_aviso_que_fecha_em_2048_nao_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "aviso(total - k)]) > TETO_BYTES) k--",
+    "para": "aviso(total - k)]) >= TETO_BYTES) k--",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-corte-por-bytes-varrido test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10by_resto_de_1_linha_ganha_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const depois = resto > 1 ?",
+    "para": "const depois = resto >= 1 ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trinta-linhas-com-a-ultima-pela-metade test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10bz_test_at_colado_ao_titulo_se_perde",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "for (const l of linhas.slice(sec + 1)) {",
+    "para": "for (const l of linhas.slice(sec + 2)) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-spec-bordas-da-leitura test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ca_tap_na_1a_linha_se_perde",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "for (let i = 0; i < linhas.length; i++) {",
+    "para": "for (let i = 1; i < linhas.length; i++) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-bordas-da-leitura test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cb_yaml_vazio_fecha_no_vizinho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "j > i + 1 && l === ",
+    "para": "j > i + 2 && l === ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-bordas-da-leitura test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cc_yaml_perde_a_1a_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "linhas.slice(i + 2, fim)",
+    "para": "linhas.slice(i + 3, fim)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-bordas-da-leitura test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cd_canario_le_8193",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "return recusaCanario(t) === null ? t : OMITIDA; };",
+    "para": "return recusaCanario(t.slice(0, 8193)) === null ? t : OMITIDA; };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-canario-le-a-linha-toda test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ce_canario_le_8191",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "return recusaCanario(t) === null ? t : OMITIDA; };",
+    "para": "return recusaCanario(t.slice(0, 8191)) === null ? t : OMITIDA; };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-canario-le-a-linha-toda test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cf_corte_deixa_a_linha_do_corte_de_fora_do_teto_2",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "Math.min(TETO_LINHAS - 1, total - 1)",
+    "para": "Math.min(TETO_LINHAS - 2, total - 1)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-teto-de-linhas-no-limite test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cg_corte_deixa_uma_linha_a_mais_de_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "Math.min(TETO_LINHAS - 1, total - 1)",
+    "para": "Math.min(TETO_LINHAS - 1, total - 2)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trinta-linhas-com-a-ultima-pela-metade test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ch_pela_metade_pede_vaga_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (k + 1 + depois.length <= TETO_LINHAS) {",
+    "para": "if (k + 2 + depois.length <= TETO_LINHAS) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trinta-linhas-com-a-ultima-pela-metade test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ci_pela_metade_sai_com_o_comeco_trocado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "texto.slice(0, TETO_BYTES * 2)",
+    "para": "texto.slice(1, TETO_BYTES * 2)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-linha-longa-cortada-diz-de-quanto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ck_canario_do_cabecalho_pula_o_1o_caractere",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "`${nomeCheio} ${localCheio}`",
+    "para": "`${nomeCheio} ${localCheio}`.slice(1)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cl_saida_anterior_do_tap_nao_para_no_subtest",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "x.startsWith(`${m[1]}# Subtest: `)",
+    "para": "x.startsWith(`${m[1]}# Subtestx: `)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-para-na-linha-da-arvore test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cm_canario_do_cabecalho_le_so_o_texto_cortado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "`${nomeCheio} ${localCheio}`) === null",
+    "para": "`${nome}${local}`) === null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cn_canario_do_cabecalho_le_so_8192",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "`${nomeCheio} ${localCheio}`) === null",
+    "para": "`${nomeCheio} ${localCheio}`.slice(0, 8192)) === null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-no-cabecalho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10co_canario_do_trecho_le_so_8192",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "margem(linhaLimpa(l))",
+    "para": "margem(linhaLimpa(l.slice(0, 8192)))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-9kb-no-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cp_canario_da_saida_anterior_le_so_8192",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "r.unshift(tira(linhas[j]))",
+    "para": "r.unshift(tira(linhas[j]).slice(0, 8192))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-9kb-na-saida-anterior test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cq_canario_das_40_ultimas_le_so_8192",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "margem(cortarLinha(linhaLimpa(l), TETO_LINHA))",
+    "para": "margem(cortarLinha(linhaLimpa(l.slice(0, 8192)), TETO_LINHA))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-9kb-nas-40-ultimas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cr_canario_dos_nomes_da_falha_le_so_8192",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "novas.slice(0, 8).map(semSegredo)",
+    "para": "novas.slice(0, 8).map((l) => semSegredo(l.slice(0, 8192)))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-9kb-na-linha-falha-nomes test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cs_canario_das_6_ultimas_da_falha_le_so_8192",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "slice(-6).map(semSegredo)",
+    "para": "slice(-6).map((l) => semSegredo(l.slice(0, 8192)))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-segredo-9kb-na-linha-falha-ultimas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10ct_corte_por_unidade_utf16_em_vez_de_ponto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "[...t.slice(0, n * 2)].slice(0, n).join('')",
+    "para": "t.slice(0, n)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-corte-conta-pontos-de-codigo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cu_corte_pega_so_n_unidades_antes_de_contar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "[...t.slice(0, n * 2)]",
+    "para": "[...t.slice(0, n)]",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-corte-conta-pontos-de-codigo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cv_rc0_com_fail_nao_passa_o_red",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "declara fail ${declaradas} (${seg}s)`); relato.push(...detalheDaFalha(s.out, red))",
+    "para": "declara fail ${declaradas} (${seg}s)`); relato.push(...detalheDaFalha(s.out))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-rc0-com-red-conhecido-e-novo test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cw_saida_anterior_nao_para_no_grupo_aberto",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "(x) => /^(?:✔|✖|▶|ℹ|﹣) /.test(x)",
+    "para": "(x) => /^(?:✔|✖|ℹ|﹣) /.test(x)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-para-no-grupo-aberto test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cx_saida_anterior_comeca_em_branco",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "  while (r.length && r[0].trim() === '') r.shift();\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-saida-anterior-comeca-em-branco test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cy_todo_do_tap_ganha_trecho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/ # TODO\\b/.test(linhas[i]) || ",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-do-tap-nao-ganha-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10cz_falha_sem_trecho_nao_e_dita",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (false) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-com-quebra-diz-quantas-ficaram-sem-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10da_falha_sem_trecho_diz_aviso_com_igualdade",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas >= todos.length) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-com-quebra-diz-quantas-ficaram-sem-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10db_falha_sem_trecho_conta_o_total",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${declaradas} falha(s); ${todos.length} com mensagem",
+    "para": "${declaradas} falha(s); ${declaradas} com mensagem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-com-quebra-diz-quantas-ficaram-sem-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10dc_resumo_do_pai_diz_o_total_do_runner",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${declaradas} falha(s); ${todos.length} com mensagem",
+    "para": "${declaradas - 1} falha(s); ${todos.length} com mensagem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-com-subteste test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10dd_resumo_do_pai_so_com_2_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas > todos.length + 1) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-com-subteste test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10de_resumo_do_describe_nao_ganha_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas >= todos.length) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-describe-sem-a-linha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10df_resumo_pai_e_quebra_contam_so_o_que_tem_mensagem",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${declaradas} falha(s); ${todos.length} com mensagem",
+    "para": "${declaradas} falha(s); ${todos.length + 1} com mensagem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-e-nome-com-quebra-juntos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10dg_resumo_do_pai_sai_pelo_comando",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (false) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-pai-pelo-comando test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y1_todo_so_com_espaco_antes_do_marcador",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/ # TODO\\b/",
+    "para": "/# TODO\\b/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-no-nome-de-teste-que-cai test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y2_secao_do_spec_so_na_coluna_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^✖ failing tests:\\s*$/",
+    "para": "/^\\s*✖ failing tests:/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-marcador-no-nome-e-na-mensagem test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y3_resumo_do_node_so_na_coluna_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^(?:ℹ|#) fail (\\d+)/gm",
+    "para": "/^\\s*(?:ℹ|#) fail (\\d+)/gm",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-resumo-do-node-na-coluna-0 test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y4_secao_do_spec_so_a_linha_inteira",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^✖ failing tests:\\s*$/",
+    "para": "/^✖ failing tests:/",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-secao-so-na-linha-inteira test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y6_nome_que_comeca_por_tests_e_nome_de_teste",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const CABECALHO_SECAO = /^failing tests:?$/i;",
+    "para": "const CABECALHO_SECAO = /^(failing tests|tests|suites)/i;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nome-comeca-por-tests test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10y5_sem_canario_a_linha_falha_leva_so_rc_e_tempo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const saida = recusaCanario === null ? '' : ",
+    "para": "const saida = recusaCanario === null ? `: ${s.out.split('\\n').slice(-6).join(' / ')}` : ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-sem-canario-nao-leva-linha-da-saida test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v1_somar_le_o_resumo_recuado_como_na_2_9_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "`^\\\\s*(?:ℹ|#) ${chave}",
+    "para": "`^(?:ℹ|#) ${chave}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-resumo-recuado test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v2_secao_do_veredito_aceita_recuo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "/^\\s*✖ failing tests:/.test(l)",
+    "para": "/^✖ failing tests:/.test(l)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-secao-recuada test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v3_nome_que_comeca_por_tests_nao_e_nome_no_veredito",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "!/^(failing tests|tests|suites)/i.test(m[1])",
+    "para": "!/^(failing tests)/i.test(m[1])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-nome-tests test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v4_nome_do_tap_no_veredito",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const m = /^\\s*(?:✖|not ok \\d+ - )",
+    "para": "const m = /^\\s*(?:✖)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-nome-do-tap test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v5_rc0_com_fail_declarado_reprova",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > 0) { falhar(",
+    "para": "if (declaradas > 1) { falhar(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-veredito-rc0-com-fail test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T10v6_resumo_de_exibir_soma_as_corridas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "declaradas += Number(m[1])",
+    "para": "declaradas = Number(m[1])",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duas-corridas-no-mesmo-comando test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "Z2_linha_do_resumo_compara_com_as_mostradas",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (declaradas > todos.length) r.push(",
+    "para": "if (declaradas > mostrar.length) r.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-red-conhecido-nao-traz-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P1_pem_fora_do_detalhe",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "out = semPem(out);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-no-trecho test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P2_pem_fora_das_6_ultimas_da_linha_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "semPem(s.out).split(",
+    "para": "s.out.split(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-na-linha-falha-ultimas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P4_nome_com_so_o_end_sai",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": " && !PEM_END.test(l)",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-nome-na-linha-falha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P5_end_sem_begin_nao_corta_do_comeco",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (e0 && (!b || e0.index < b.index))",
+    "para": "if (false)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-semPem-ramos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P6_begin_sem_end_so_ate_a_linha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (!e) return r;",
+    "para": "if (!e) return r + s.slice(ini);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-nas-40-ultimas test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P7_texto_depois_da_ultima_chave_se_perde",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "if (!b) return r + s;",
+    "para": "if (!b) return r;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-semPem-ramos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P8_o_resto_depois_do_end_nao_segue",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "s = s.slice(ini + e.index + e[0].length);",
+    "para": "s = s.slice(ini + e.index);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-semPem-ramos test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "N1_todo_depois_da_duracao_vira_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = /(?!)/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-do-spec-nos-dois-nodes test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "N2_so_a_ultima_duracao_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # .*$/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-antes-da-duracao-e-nome test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "N3_todo_sem_marca_de_ms_no_nome_antes_da_duracao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = /# TODO/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-todo-antes-da-duracao-e-nome test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "P9_regra_do_end_diferente_do_deploy",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY[A-Z0-9 ]*-----/;",
+    "para": "const PEM_END = /-----END [A-Z0-9 ]*PRIVATE KEY-----/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-pem-regras-iguais test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4_V2_todo_sem_exigir_a_duracao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const TODO_NO_FIM = /\\(\\d[\\d.]*ms\\) # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "para": "const TODO_NO_FIM = / # (?!.*\\(\\d[\\d.]*ms\\)).*$/;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4a_duvidoso_nao_e_marcado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "          if (TODO_NO_FIM.test(l)) atual.duvidoso = true;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4b_duvidoso_na_ordem_da_saida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const mostrar = [...base.filter((t) => !t.duvidoso), ...base.filter((t) => t.duvidoso)];",
+    "para": "const mostrar = base;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duvidoso-so-ocupa-vaga-que-sobra test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4c_duvidoso_primeiro",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const mostrar = [...base.filter((t) => !t.duvidoso), ...base.filter((t) => t.duvidoso)];",
+    "para": "const mostrar = [...base.filter((t) => t.duvidoso), ...base.filter((t) => !t.duvidoso)];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4d_sem_marca_no_cabecalho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": " (pode ser todo)'",
+    "para": "'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4e_certa_tambem_marcada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${t.duvidoso ? ' (pode ser todo)' : ''}",
+    "para": "${' (pode ser todo)'}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-cancelado-que-imita-todo-aparece test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4f_duvidoso_descartado_do_red",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const base = novos.length ? novos : todos;",
+    "para": "const base = todos;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-duvidoso-fora-do-red test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C4g_tap_com_duracao_e_motivo_vira_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "const nome = m && !TODO_NO_FIM.test(linhas[i]) ? nomeReal(linhas[i]) : null;",
+    "para": "const nome = m ? nomeReal(linhas[i]) : null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-tap-com-duracao-e-motivo-nao-e-falha test/gate-falha-mensagem.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

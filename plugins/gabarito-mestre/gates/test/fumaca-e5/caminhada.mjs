@@ -14,7 +14,7 @@
  * NÃO COBRE: o mod desenhando o texto, o dono digitando no TUI, a sessão real com LLM.
  */
 import { spawnSync, execFileSync } from 'node:child_process';
-import { mkdirSync, writeFileSync, copyFileSync, mkdtempSync, realpathSync, rmSync, readFileSync, readdirSync, cpSync, chmodSync } from 'node:fs';
+import { mkdirSync, writeFileSync, copyFileSync, mkdtempSync, realpathSync, rmSync, readFileSync, readdirSync, cpSync, chmodSync, existsSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname, basename } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -24,6 +24,8 @@ const SCRIPTS = join(AQUI, '..', '..', 'scripts');
 const FIXTURES_ONB = join(AQUI, '..', 'fixtures', 'onboarding');
 const NODE = process.execPath;
 export const ENTREGA = 'GM-99';
+/** A worktree da task no disco: `<entrega>/<task>` se existe, senão `<task>` (onde o `abrir` cria hoje). */
+const wtNoDisco = (dir, task) => [join(dir, '.harness', 'worktrees', ENTREGA, task), join(dir, '.harness', 'worktrees', task)].find((p) => existsSync(p)) ?? join(dir, '.harness', 'worktrees', task);
 const BRANCH = 'enabler/GM-99-fumaca';
 export const HOJE = '2026-11-09';
 export const FUSO = 'UTC';
@@ -117,7 +119,7 @@ function ok(res, rotulo) {
 const stdinTui = (dir, comando, args = '') => JSON.stringify({ session_id: 'S-dono', cwd: dir, hook_event_name: 'UserPromptExpansion', command_name: comando, command_args: args, command_source: 'plugin' });
 
 function commitar(a, task, arquivo) {
-  const wt = join(a.dir, '.harness', 'worktrees', task);
+  const wt = wtNoDisco(a.dir, task);
   writeFileSync(join(wt, arquivo), `export const ${task.toLowerCase()}_${a.agoraMs()} = 1;\n`);
   git(wt, 'add', arquivo);
   git(wt, 'commit', '-q', '-m', `feat(GM-99): ${task}`);
@@ -147,7 +149,7 @@ function loopAprendeEVolta(a) {
   // 1. T1 reprovada com 1 MAJOR
   implementar(a, 'T1', 'src/a.mjs');
   ok(loop('iniciar', 'T1', 'revisor'), 'iniciar revisor T1');
-  const wt1 = join(a.dir, '.harness', 'worktrees', 'T1');
+  const wt1 = wtNoDisco(a.dir, 'T1');
   mkdirSync(join(wt1, '.tmp-gabarito'), { recursive: true });
   writeFileSync(join(wt1, '.tmp-gabarito', 'review-r1.md'), '- MAJOR: o contrato não tem teste\n');
   obs.veredito1 = ok(loop('veredito', 'T1', 'REPROVADO', '1', '0', '1'), 'veredito REPROVADO T1');

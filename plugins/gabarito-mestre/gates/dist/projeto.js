@@ -564,7 +564,7 @@ function estimativaSemPlano(linhas                )                             
  * Emenda 19 p.3p (D-G13): entre worktrees vale o `plano.json` cujo último commit é o mais recente. Empate, ou alguma árvore sem data de commit
  * (sem git, não versionado) ⇒ o da árvore atual (`ents` vem com a atual primeiro, depois a ordem do git).
  */
-function escolherPlanoJson                                                             (ents     )                {
+export function escolherPlanoJson                                                             (ents     )                {
   const com = ents.filter((e) => e.plano !== null);
   if (com.length === 0) return undefined;
   const data = (e   )                => (typeof e.planoCommitMs === 'number' && Number.isFinite(e.planoCommitMs) ? e.planoCommitMs : null);

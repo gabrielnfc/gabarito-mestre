@@ -57,7 +57,7 @@ function montar(aceite, destino, plugin) {
   if (ap.rc !== 0) throw new Error(`aprovar-spec: ${ap.out} ${ap.err}`);
   const loop = (...a) => ok(cli(dest, plugin, 'loop.mjs', a), a.join(' '));
   loop('abrir', 'T1'); loop('iniciar', 'T1', 'implementador');
-  const wt = join(dest, '.harness', 'worktrees', 'T1');
+  const wt = [join(dest, '.harness', 'worktrees', ENTREGA, 'T1'), join(dest, '.harness', 'worktrees', 'T1')].find((p) => existsSync(p));
   writeFileSync(join(wt, 'src', 't1.mjs'), 'export const t1 = 1;\n');
   git(wt, 'add', 'src/t1.mjs'); git(wt, 'commit', '-q', '-m', 'feat(GM-99): T1');
   loop('concluir', 'T1'); loop('iniciar', 'T1', 'revisor'); loop('veredito', 'T1', 'APROVADO', '1', '0', '0'); loop('integrar', 'T1');

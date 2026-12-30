@@ -24,6 +24,12 @@ const MARCA = { nome: 'marca', cmd: 'echo rodou >> "$TMPDIR/rodou.log"' };
 const rodou = (amb, t) => existsSync(join(tmpDaTask(amb, t), 'rodou.log'));
 const abrirT1 = (amb) => { for (const a of [['abrir', 'T1'], ['iniciar', 'T1', 'implementador']]) assert.equal(amb.cli(a).rc, 0, a.join(' ')); };
 const vivo = (pid) => { try { process.kill(pid, 0); return true; } catch { return false; } };
+/** O estado do processo para a mensagem da asserção (uma queda no CI diz se ele está vivo, zumbi ou ausente): /proc no Linux, ps onde não há. */
+const estadoDoProcesso = (pid) => {
+  try { return `/proc/${pid}/stat: ${readFileSync(`/proc/${pid}/stat`, 'utf8').replace(/^\d+ \(.*\) (\S).*$/s, '$1')}`; } catch { /* sem /proc */ }
+  const r = spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8' });
+  return `ps: ${String(r.stdout).trim() || 'ausente'}`;
+};
 const espera = async (cond, ms = 4000) => { const fim = Date.now() + ms; while (Date.now() < fim) { if (cond()) return true; await new Promise((r) => setTimeout(r, 25)); } return cond(); };
 
 describe('concluir com gates.rapidos', () => {
@@ -671,12 +677,108 @@ describe('lib/rapidos', () => {
         proc.kill(sinal);
         const r = await Promise.race([saiu, new Promise((resolve) => setTimeout(() => resolve({ s: 'sem-saida-em-8-s' }), 8000))]);
         assert.equal(r.s, sinal, 'o processo sai pelo sinal');
-        assert.ok(await espera(() => !vivo(shell)), `o grupo do comando morreu (${sinal})`);
+        assert.ok(await espera(() => !vivo(shell)), `o grupo do comando morreu (${sinal}); processo ${shell}, ${estadoDoProcesso(shell)}`);
       } finally { proc.kill('SIGKILL'); try { process.kill(-Number(readFileSync(pidArq, 'utf8')), 'SIGKILL'); } catch { /* já morreu */ } }
     }
     const antes = [process.listenerCount('SIGTERM'), process.listenerCount('SIGINT')];
     await rodarRapidos({ rapidos: [{ nome: 'a', cmd: 'true' }, { nome: 'b', cmd: 'exit 2' }], cwd: base, env: env(), tetos: { cmd: 5000, total: 5000 } });
     assert.deepEqual([process.listenerCount('SIGTERM'), process.listenerCount('SIGINT')], antes, 'nenhum ouvinte de sinal sobra');
+  });
+
+  // GM-37 T11 (REQ-GAT-5): o relógio do teto e os sinais. Nada aqui espera por prazo de parede: o teto corre em relógio controlado (só `setTimeout` é simulado) e os eventos têm ordem fixa.
+  const proximo = () => new Promise((resolve) => setImmediate(resolve));
+  const ate = async (cond) => { while (!cond()) await proximo(); };
+  const lerPid = (arq) => { try { return readFileSync(arq, 'utf8').trim(); } catch { return ''; } };
+
+  for (const [nome, fim, confere] of [
+    ['rc 0 passa', 'exit 0', (r) => r.ok === true],
+    ['rc 3 é vermelho com o rc', 'exit 3', (r) => r.ok === false && r.motivo === 'vermelho' && r.rc === 3],
+    ['morto por sinal é vermelho com o sinal', 'kill -TERM $$', (r) => r.ok === false && r.motivo === 'vermelho' && r.sinal === 'SIGTERM' && r.rc === undefined],
+  ]) {
+    test(`rapido-que-saiu-a-tempo-nao-e-lento: ${nome} mesmo com o teto vencendo na graça, com descendente segurando a saída`, async (t) => {
+      const pidArq = join(tmp(), 'holder.pid');
+      const matou = [];
+      const real = process.kill;
+      t.mock.method(process, 'kill', (pid, sinal) => { matou.push(pid); return real.call(process, pid, sinal); });
+      t.mock.timers.enable({ apis: ['setTimeout'] });
+      try {
+        // teto de 300 ms (relógio simulado); o exit arma a graça de 500 ms depois do instante simulado 0: o teto cai DENTRO da graça
+        const p = rodarRapidos({ rapidos: [{ nome: 'h', cmd: `${comHolder(pidArq)}; ${fim}` }], cwd: tmp(), env: env(), tetos: { cmd: 300, total: 100000 } });
+        await ate(() => matou.some((x) => x < 0)); // o `exit` do comando já foi tratado (o kill do grupo é a 1ª coisa dele)
+        t.mock.timers.tick(300);
+        t.mock.timers.tick(200);
+        const r = await p;
+        assert.ok(confere(r), `o comando saiu antes do teto e a resposta devia ser a dele; veio ${JSON.stringify(r)}`);
+      } finally { t.mock.timers.reset(); matarHolder(pidArq); }
+    });
+  }
+
+  test('rapido-que-estourou-segue-lento: o teto vence antes do exit ⇒ lento, com o limite do comando e o fim da saída', async (t) => {
+    const base = tmp();
+    const pidArq = join(base, 'cmd.pid');
+    t.mock.timers.enable({ apis: ['setTimeout'] });
+    try {
+      const p = rodarRapidos({ rapidos: [{ nome: 'l', cmd: `echo $$ > ${pidArq}; echo comecou; sleep 5` }], cwd: base, env: env(), tetos: { cmd: 300, total: 100000 } });
+      await ate(() => lerPid(pidArq) !== '');
+      t.mock.timers.tick(300);
+      const r = await p;
+      assert.equal(r.motivo, 'lento', `o teto venceu com o comando ainda rodando; veio ${JSON.stringify(r)}`);
+      assert.equal(r.limite, 'comando');
+    } finally { t.mock.timers.reset(); try { process.kill(-Number(lerPid(pidArq)), 'SIGKILL'); } catch { /* já morreu */ } }
+  });
+
+  for (const sinal of ['SIGINT', 'SIGTERM']) {
+    test(`rapido-sinal-logo-depois-do-spawn: ${sinal} com process.on atrasado por --import ⇒ o processo sai pelo sinal e o grupo morre`, async () => {
+      const base = tmp();
+      const pidArq = join(base, `${sinal}.pid`);
+      const lib = pathToFileURL(join(import.meta.dirname, '..', 'lib', 'rapidos.mjs')).href;
+      const atraso = join(base, 'atraso.mjs');
+      const script = join(base, 'chama.mjs');
+      // registrar ouvinte de sinal é lento (400 ms de bloqueio ANTES de valer): quem registra depois do spawn deixa o processo sem ouvinte enquanto o comando já roda
+      writeFileSync(atraso, "const on = process.on;\nprocess.on = function (ev, ...a) { if (ev === 'SIGINT' || ev === 'SIGTERM') Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 400); return on.call(this, ev, ...a); };\n");
+      writeFileSync(script, `import { rodarRapidos } from '${lib}';\nawait rodarRapidos({ rapidos: [{ nome: 'x', cmd: 'echo $$ > ${pidArq}; sleep 30' }], cwd: '${base}', env: { PATH: process.env.PATH }, tetos: { cmd: 60000, total: 60000 } });\n`);
+      let corte;
+      const proc = spawn(process.execPath, ['--import', pathToFileURL(atraso).href, script], { stdio: 'ignore' });
+      const saiu = new Promise((resolve) => proc.on('exit', (code, s) => resolve({ code, s })));
+      try {
+        assert.ok(await espera(() => lerPid(pidArq) !== '', 15000), 'o comando começou');
+        const shell = Number(lerPid(pidArq));
+        proc.kill(sinal);
+        const r = await Promise.race([saiu, new Promise((resolve) => { corte = setTimeout(() => resolve({ s: 'sem-saida-em-15-s' }), 15000); })]);
+        assert.equal(r.s, sinal, `o processo sai pelo sinal (saiu com ${JSON.stringify(r)})`);
+        assert.ok(await espera(() => !vivo(shell)), `o grupo do comando morreu (${sinal}); processo ${shell}, ${estadoDoProcesso(shell)}`);
+      } finally { clearTimeout(corte); proc.kill('SIGKILL'); try { process.kill(-Number(lerPid(pidArq)), 'SIGKILL'); } catch { /* já morreu */ } }
+    });
+  }
+
+  const ouvintes = () => [process.listenerCount('SIGINT'), process.listenerCount('SIGTERM')];
+  test('rapido-ouvinte-nao-sobra: spawn que lança (comando com NUL) não deixa ouvinte de sinal', async () => {
+    const antes = ouvintes();
+    const r = await rodarRapidos({ rapidos: [{ nome: 'nul', cmd: 'echo a\0b' }], cwd: tmp(), env: env(), tetos: { cmd: 5000, total: 5000 } });
+    assert.equal(r.motivo, 'vermelho');
+    assert.match(r.saida, /não executou/);
+    assert.deepEqual(ouvintes(), antes, 'nenhum ouvinte de SIGINT/SIGTERM sobra depois do spawn que lança');
+  });
+  test('rapido-ouvinte-nao-sobra: pasta inexistente (evento error, sem pid) não deixa ouvinte de sinal', async () => {
+    const antes = ouvintes();
+    const r = await rodarRapidos({ rapidos: [{ nome: 'x', cmd: 'true' }], cwd: join(tmp(), 'nao-existe'), env: env(), tetos: { cmd: 5000, total: 5000 } });
+    assert.equal(r.motivo, 'vermelho');
+    assert.match(r.saida, /não executou/);
+    assert.deepEqual(ouvintes(), antes, 'nenhum ouvinte de SIGINT/SIGTERM sobra depois do evento error');
+  });
+  test('rapido-teto-nao-sobra: depois da resposta (verde e vermelho) o relógio do teto não fica armado', async () => {
+    const armados = () => process.getActiveResourcesInfo().filter((x) => x === 'Timeout').length;
+    const antes = armados();
+    for (const [cmd, cwd] of [['true', tmp()], ['exit 3', tmp()], ['true', join(tmp(), 'nao-existe')]]) {
+      await rodarRapidos({ rapidos: [{ nome: 'v', cmd }], cwd, env: env(), tetos: { cmd: 50000, total: 50000 } });
+      assert.equal(armados(), antes, `${cmd} em ${cwd.endsWith('nao-existe') ? 'pasta inexistente' : 'pasta normal'}: sobrou relógio armado depois da resposta`);
+    }
+  });
+  test('rapido-ouvinte-nao-sobra: checagem normal (verde) não deixa ouvinte de sinal', async () => {
+    const antes = ouvintes();
+    const r = await rodarRapidos({ rapidos: [{ nome: 'v', cmd: 'true' }], cwd: tmp(), env: env(), tetos: { cmd: 5000, total: 5000 } });
+    assert.equal(r.ok, true);
+    assert.deepEqual(ouvintes(), antes, 'nenhum ouvinte de SIGINT/SIGTERM sobra depois da checagem normal');
   });
 
   test('fimDaSaida: no máximo 4 KB do fim, mesmo numa linha só, sem cortar acento ao meio', () => {

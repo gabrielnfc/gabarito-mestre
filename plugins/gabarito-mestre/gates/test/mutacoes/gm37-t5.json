@@ -1,0 +1,442 @@
+[
+  {
+    "nome": "T5a_o_fechar_so_acha_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "function fechar(c, task) {\n  const wt = worktreeViva(c, task);",
+    "para": "function fechar(c, task) {\n  const wt = caminhoWt(c, task);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=nova-a-mao-conclui-e-fecha test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5b_os_achados_so_no_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (r.estado === 'achada') return { wt: r.caminho, falha: null, outra: false };",
+    "para": "if (r.estado === 'achada') return { wt: antigo, falha: null, outra: false };",
+    "teste": "node --experimental-strip-types --test '--test-name-pattern=achados-do-ciclo-leem-a-nova|review-caminho-novo:' test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5c_mutacoes_grava_na_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (daEntrega !== undefined && daEntrega !== entrega) throw",
+    "para": "if (false) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-outra-entrega-recusa test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5d_o_mutar_monta_o_espelho_do_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (achada.estado === 'achada') await copiarAmbiente(deps, achada.caminho, esp);",
+    "para": "if (existsSync(join(c.raiz, '.harness', 'worktrees', task))) await copiarAmbiente(deps, join(c.raiz, '.harness', 'worktrees', task), esp);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-espelho-da-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5e_a_pasta_apagada_volta_a_git_indisponivel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (typeof cwd === 'string' && !existsSync(cwd)) return new Falha(",
+    "para": "if (false) return new Falha(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=cwd-apagado-pasta-passada test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5e2_o_cwd_apagado_derruba_o_processo_sem_resposta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "    if (e?.code !== 'ENOENT') throw e;\n",
+    "para": "    throw e;\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=cwd-apagado-diz-a-pasta test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5f_worktree_em_head_solto_vira_worktree_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (r.estado === 'achada') return r.caminho;",
+    "para": "if (r.estado === 'achada' && r.branch !== null) return r.caminho;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=head-solto-diz-a-causa test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5g_git_que_falha_vira_worktree_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (r.estado === 'git_falhou') throw new Error(",
+    "para": "if (false) throw new Error(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=git-falhou-nao-vira-ausente test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5h_antiga_de_outra_entrega_sem_dizer_de_quem_e",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (dOutra !== null) throw new Falha(",
+    "para": "if (false) throw new Falha(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=antiga-de-outra-entrega-e-ausente test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5i_pasta_sem_registro_so_olha_a_antiga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const pasta = [novo, antigo].find((p) => existsSync(p));",
+    "para": "const pasta = [antigo].find((p) => existsSync(p));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=pasta-sem-registro-e-ausente test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5j_o_abrir_repetido_so_ve_a_antiga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (achada.estado !== 'achada') return null;\n  const caminho = achada.caminho;",
+    "para": "  const caminho = caminhoWt(c, task);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-repetido-ve-a-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5k_a_lista_nao_e_relida_depois_de_criar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  esquecerWorktrees(c.raiz); // a lista que o módulo leu antes não tem a worktree que acabou de nascer\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=esquecer-depois-de-criar test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5m_achados_com_git_falhando_viram_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "let tmpRuim = falha === null ? null : `não achei a worktree de ${task} (${falha})`;",
+    "para": "let tmpRuim = null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=achados-do-ciclo-git-falhou test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5n_o_hash_da_liberacao_le_so_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "achados ?? achadosDoCiclo(raiz, eventos, task, plano?.entrega)",
+    "para": "achados ?? achadosDoCiclo(raiz, eventos, task)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hash-da-liberacao-le-a-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5o_progresso_com_git_falhando_mede_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (falha !== null) return { dispensado: false, ...progressoMedido(null, null), motivo: `não achei",
+    "para": "if (false) return { dispensado: false, ...progressoMedido(null, null), motivo: `não achei",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=achados-do-ciclo-git-falhou test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5p_o_progresso_so_le_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const { wt, falha } = pastaDaWorktreeParaLer(raiz, entrega, task);\n  if (falha !== null) return { dispensado: false,",
+    "para": "const { wt, falha } = pastaDaWorktreeParaLer(raiz, undefined, task);\n  if (falha !== null) return { dispensado: false,",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=progresso-da-task-le-a-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5q_arquivar_os_achados_so_no_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "pastaDaWorktreeParaLer(c.raiz, c.entrega, task);\n  if (outra) return;",
+    "para": "pastaDaWorktreeParaLer(c.raiz, undefined, task);\n  if (outra) return;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-o-teto-arquiva-os-achados-da-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5r_arquivar_com_git_falhando_segue_sem_mover",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (falha !== null) throw new Falha('achados_nao_movidos'",
+    "para": "if (false) throw new Falha('achados_nao_movidos'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-o-teto-git-falhou-nao-move-nada test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5s_a_liberacao_oferecida_mede_so_o_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const pr = progressoDaTask(c.raiz, eventos, task, c.entrega);\n  return { oferecer: true",
+    "para": "const pr = progressoDaTask(c.raiz, eventos, task);\n  return { oferecer: true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=proxima-oferece-com-o-progresso-da-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5t_a_correcao_recebe_os_achados_so_do_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "pastaDaWorktreeParaLer(c.raiz, c.entrega, item.task);",
+    "para": "pastaDaWorktreeParaLer(c.raiz, undefined, item.task);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=review-caminho-novo: test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5u_a_correcao_com_git_falhando_nao_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (semWt !== null) aviso.push(",
+    "para": "if (false) aviso.push(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=proxima-correcao-git-falhou test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5v_o_relatorio_do_revisor_so_no_antigo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "pastaDaWorktreeParaLer(c.raiz, c.entrega, task);\n      const entrega = semWt === null ?",
+    "para": "pastaDaWorktreeParaLer(c.raiz, undefined, task);\n      const entrega = semWt === null ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-copia-o-relatorio-da-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5w_o_veredito_com_git_falhando_nao_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "...(semWt === null ? [] : [`não achei a worktree de ${task}",
+    "para": "...(true ? [] : [`não achei a worktree de ${task}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=veredito-copia-o-relatorio-da-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5x_o_mutar_com_git_falhando_nao_recusa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (achada.estado === 'git_falhou') throw new Falha('espelho_falhou'",
+    "para": "if (false) throw new Falha('espelho_falhou'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-git-falhou-recusa test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5y_mutacoes_com_git_falhando_vira_ausente_sem_causa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (noEscopo && achada.estado === 'git_falhou') throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e não consegui ver",
+    "para": "if (false) throw new Falha('worktree_ausente', `o arquivo ${t.mutacoes} é da task (no escopo) e não consegui ver",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-git-falhou-nao-vira-ausente test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5z_a_task_de_outra_entrega_conta_como_outra_task_so_pela_task",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "const [daPasta, dona] = partes.length >= 2 ? partes : [undefined, partes[0]];",
+    "para": "const [daPasta, dona] = partes.length >= 3 ? partes : [undefined, partes[0]];",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-caminho-novo test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5aa_o_caminho_antigo_conta_como_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "daEntrega = branch.slice('wt/'.length, branch.length - dona.length - 1);",
+    "para": "daEntrega = branch;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-de-outra-task-recusa test/loop-mutacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ab_fora_do_escopo_pede_a_worktree",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (noEscopo && achada.estado !== 'achada') {",
+    "para": "if (achada.estado !== 'achada') {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-fora-do-escopo-grava-na-raiz test/loop-mutacoes.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ac_fora_do_escopo_pergunta_ao_git",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (noEscopo && achada.estado === 'git_falhou') throw",
+    "para": "if (achada.estado === 'git_falhou') throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-fora-do-escopo-nao-pergunta-ao-git test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ad_a_antiga_de_outra_entrega_e_buscada_no_caminho_novo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "const antigo = join(raiz, '.harness', 'worktrees', task);\n    const rp = realpathSync(antigo);",
+    "para": "const antigo = join(raiz, '.harness', 'worktrees', 'GM-10', task);\n    const rp = realpathSync(antigo);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=antiga-de-outra-entrega-e-ausente test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ae_sem_worktree_achada_os_achados_vao_para_pasta_inexistente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  return { wt: antigo, falha: null, outra: false };\n}\n\nfunction ramoDoPrincipal",
+    "para": "  return { wt: join(raiz, '.harness', 'worktrees', 'inexistente', task), falha: null, outra: false };\n}\n\nfunction ramoDoPrincipal",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=achados-do-ciclo-leem-a-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5af_o_pasta_sem_registro_ordem_antigo_antes_do_novo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const pasta = [novo, antigo].find((p) => existsSync(p));",
+    "para": "const pasta = [antigo, novo].find((p) => existsSync(p));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=pasta-sem-registro-e-ausente test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ag_o_leitor_de_achados_le_a_antiga_de_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (dOutra !== null) return { wt: antigo, falha: `${relative(raiz, antigo)}",
+    "para": "if (false) return { wt: antigo, falha: `${relative(raiz, antigo)}",
+    "teste": "node --experimental-strip-types --test '--test-name-pattern=outra-entrega-proxima-nao-entrega|outra-entrega-veredito-nao-copia|outra-entrega-achados-e-progresso|liberar-o-teto-outra-entrega|liberar-sombra-outra-entrega' test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ah_o_arquivar_move_os_achados_da_antiga_de_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (outra) return; //",
+    "para": "  //",
+    "teste": "node --experimental-strip-types --test '--test-name-pattern=liberar-o-teto-outra-entrega|liberar-sombra-outra-entrega' test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ai_a_correcao_recebe_os_achados_da_antiga_de_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const arq = semWt === null && Number.isInteger",
+    "para": "const arq = Number.isInteger",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-proxima-nao-entrega test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5aj_o_veredito_copia_o_relatorio_da_pasta_sem_worktree_achada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "const entrega = semWt === null ? entregarRelatorioDaTask(",
+    "para": "const entrega = true ? entregarRelatorioDaTask(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-veredito-nao-copia test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ak_o_aviso_do_veredito_diz_que_copiou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "(${semWt}): o relatório e o recibo do revisor não foram copiados",
+    "para": "(${semWt}): o relatório e o recibo do revisor foram copiados",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-veredito-nao-copia test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5al_a_entrega_da_antiga_nao_sai_da_branch",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (branch.startsWith('wt/') && branch.endsWith(`-${dona}`)) daEntrega =",
+    "para": "if (false) daEntrega =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-outra-entrega-nos-dois-lados test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5am_a_branch_nao_precisa_terminar_na_task",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "&& branch.endsWith(`-${dona}`)) daEntrega =",
+    "para": ") daEntrega =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-antiga-sem-branch-de-task-passa test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5an_a_branch_nao_precisa_comecar_com_wt",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (branch.startsWith('wt/') && branch.endsWith",
+    "para": "if (branch.endsWith",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-antiga-sem-branch-de-task-passa test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ao_git_falhou_no_abrir_repetido_volta_a_calar_a_causa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "if (achada.estado === 'git_falhou') throw new Falha('branch_existe'",
+    "para": "if (false) throw new Falha('branch_existe'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=abrir-repetido-git-falhou test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ap_o_abrir_repetido_nao_diz_que_o_git_demorou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "(${causaDoGit(achada.causa)}); abrir não toca",
+    "para": "(${achada.causa}); abrir não toca",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=git-lento-abrir-repetido test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5aq_iniciar_concluir_fechar_e_integrar_nao_dizem_que_o_git_demorou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "(${causaDoGit(r.causa)}); nada foi feito",
+    "para": "(${r.causa}); nada foi feito",
+    "teste": "node --experimental-strip-types --test '--test-name-pattern=git-lento-iniciar-concluir-fechar|git-lento-integrar' test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ar_o_liberar_nao_diz_que_o_git_demorou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "(${causaDoGit(falha)}); a liberação não foi gravada",
+    "para": "(${falha}); a liberação não foi gravada",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-o-teto-git-lento test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5as_o_mutar_nao_diz_que_o_git_demorou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "(${causaDoGit(achada.causa)}); nada foi aplicado",
+    "para": "(${achada.causa}); nada foi aplicado",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=git-lento-mutacoes-e-mutar test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5at_o_mutacoes_nao_diz_que_o_git_demorou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "(${causaDoGit(achada.causa)}); nada foi gravado",
+    "para": "(${achada.causa}); nada foi gravado",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=git-lento-mutacoes-e-mutar test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5au_a_causa_do_git_nao_reconhece_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "(/ETIMEDOUT/.test(String(causa))",
+    "para": "(false",
+    "teste": "node --experimental-strip-types --test '--test-name-pattern=git-lento-abrir-repetido|git-lento-integrar' test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5av_a_causa_do_prazo_nao_diz_que_o_git_demorou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "o git demorou mais que o prazo para listar as worktrees",
+    "para": "o git respondeu",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=git-lento-abrir-repetido test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5aw_a_causa_do_prazo_nao_manda_repetir",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": ": repita o comando`",
+    "para": "`",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=git-lento-abrir-repetido test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ax_a_antiga_de_outra_entrega_manda_esperar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "não tem a dela; rode abrir ${task}`);",
+    "para": "não tem a dela; a outra entrega fecha a ${task} antes de esta abrir a sua`);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-iniciar-o-revisor test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ay_o_mutacoes_nao_cita_a_branch_da_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "${dOutra === null ? `: rode abrir ${task}` :",
+    "para": "${true ? `: rode abrir ${task}` :",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-mutacoes-nao-grava test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5az_registro_prunable_conta_como_de_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "b.caminho === rp && !b.prunable)",
+    "para": "b.caminho === rp)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-so-com-registro-vivo test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ba_qualquer_worktree_registrada_conta_como_a_antiga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "b.caminho === rp && !b.prunable)",
+    "para": "!b.prunable)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=outra-entrega-so-com-registro-vivo test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5bd_a_antiga_sem_branch_de_task_conta_como_outra_entrega",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "if (daEntrega !== undefined && daEntrega !== entrega) throw",
+    "para": "if (daEntrega !== entrega) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-antiga-sem-branch-de-task-passa test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5bb_o_liberar_da_sombra_mede_o_progresso_so_na_antiga",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  const pr = progressoDaTask(c.raiz, eventos, task, c.entrega);\n  if (!pr.dispensado && pr.progresso !== true && abordagem === undefined) {",
+    "para": "  const pr = progressoDaTask(c.raiz, eventos, task);\n  if (!pr.dispensado && pr.progresso !== true && abordagem === undefined) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=liberar-sombra-na-nova test/loop-dois-caminhos.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

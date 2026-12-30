@@ -11,7 +11,8 @@ export CLAUDE_CODE_SESSION_ID=S1
 cd "$repo"
 run() { node "$L" "$@" | tee /dev/stderr | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>{process.exit(JSON.parse(s.trim().split("\n").at(-1)).ok===true?0:1)})'; }
 run abrir T1 >/dev/null
-W=.harness/worktrees/T1
+W=.harness/worktrees/GM-99/T1
+[ -d "$W" ] || W=.harness/worktrees/T1
 mkdir -p "$W/src" "$W/test" "$W/.tmp-gabarito"
 commit() { (cd "$W" && git add -A src test && git -c user.email=aceite@example.invalid -c user.name="Aceite GM-99" commit -q -m "$1"); }
 printf 'export function soma(a, b) {\n  return a + b;\n}\n' > "$W/src/a.mjs"

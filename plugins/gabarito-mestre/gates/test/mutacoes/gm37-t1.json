@@ -1,0 +1,602 @@
+[
+  {
+    "nome": "T1a_apaga_sem_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "    if (vaga.criarExclusivo(caminho(n + 1), dono)) {",
+    "para": "    if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=corrida-pausa-antes-de-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1b_geracao_seguinte_com_dono_vivo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "    if (n > 0) {",
+    "para": "    if (n > 99) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=corrida-pausa-antes-de-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1c_dono_vivo_conta_como_morto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "=== 'vivo') return { pid: l.valor.pid };",
+    "para": "=== 'nunca') return { pid: l.valor.pid };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=corrida-pausa-antes-de-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1d_a_trava_sai_antes_da_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "  const r = t.retirar();\n  t.soltar();\n  return r;",
+    "para": "  t.soltar();\n  return t.retirar();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=corrida-pausa-antes-de-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1e_o_limpar_grava_antes_da_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  let t;\n",
+    "para": "  deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });\n  let t;\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-em-uso-nao-grava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1f_renomeia_e_devolve",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "  const t = tomarTrava(arq, impressaoLida, eu, opcoes);\n  if (t.ausente === true) return true;\n  if (t.retirar === undefined) return { pid: t.pid };\n  const r = t.retirar();\n  t.soltar();\n  return r;",
+    "para": "  const fsx = process.getBuiltinModule('node:fs');\n  const meu = `${arq}.${process.pid}.tomada`;\n  try { fsx.renameSync(arq, meu); } catch (e) { if (e.code === 'ENOENT') return true; throw e; }\n  if (impressao(meu) === impressaoLida) { fsx.unlinkSync(meu); return true; }\n  fsx.linkSync(meu, arq);\n  fsx.unlinkSync(meu);\n  return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=corrida-tres-processos test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1g_retirar_devolve_true_com_trava_de_outro_vivo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "  if (t.retirar === undefined) return { pid: t.pid };",
+    "para": "  if (t.retirar === undefined) return true;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-em-uso-nao-e-tirou test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1h_o_gate_le_o_objeto_como_tirou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "      if (tirou === true) ok(",
+    "para": "      if (tirou) ok(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-retirada-em-uso test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1i_preparar_segue_com_a_retirada_em_uso",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "    if (tirou !== false) throw recursoEmUso(recurso, tirou.pid);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=corrida-pausa-antes-de-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1j_trava_de_dono_morto_segura_para_sempre",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "      if (legivel && donoDaMarca(l.valor, dono) === 'vivo') return",
+    "para": "      if (legivel && donoDaMarca(l.valor, dono) !== 'meu') return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=morte-com-a-trava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1k_a_trava_nunca_sai",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "        soltar() { for (const g of geracoes()) quieto(() => unlinkSync(caminho(g))); },",
+    "para": "        soltar() {},",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-trava-de-dono-morto-nao-segura test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1l_tira_marca_que_outro_trocou",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "          if (agora !== impressaoLida) return false;\n          quieto",
+    "para": "          quieto",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-marca-trocada-fica test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1m_limpar_nao_reconfere_sob_a_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  if (!t.conferir()) {",
+    "para": "  if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-sob-a-trava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1n_conferir_sempre_verde",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "conferir() { return impressao(arq) === impressaoLida; },",
+    "para": "conferir() { return true; },",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-sob-a-trava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1o_catch_diz_limpo_com_trava_alheia",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "    if (saiu !== true) throw emUso(saiu.pid, true);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-de-disco-e-trava-alheia test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1p_catch_diz_limpo_com_marca_trocada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "    if (saiu === false) throw marcaMudou(true);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-de-disco-e-marca-trocada test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1q_limpar_sem_identidade_segue",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  if (eu === null) throw",
+    "para": "  if (false) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-sem-ps-recusa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1r_limpar_nao_trata_ilegivel_como_morta",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "const opcoes = { ilegivelComoMorta: true };",
+    "para": "const opcoes = { ilegivelComoMorta: false };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-trava-ilegivel-sai test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1s_nem_o_limpar_toma_a_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (!legivel && !ilegivelComoMorta) return { pid: 0 };",
+    "para": "if (!legivel) return { pid: 0 };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-toma-ilegivel-sem-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1t_todo_gate_toma_a_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (!legivel && !ilegivelComoMorta) return { pid: 0 };",
+    "para": "if (false) return { pid: 0 };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-nao-toma-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1aa_limpar_apaga_a_ilegivel_pelo_nome",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "      if (!legivel && !ilegivelComoMorta) return { pid: 0 };",
+    "para": "      if (!legivel && ilegivelComoMorta) { quieto(() => unlinkSync(caminho(n))); continue; }\n      if (!legivel && !ilegivelComoMorta) return { pid: 0 };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-toma-ilegivel-sem-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ab_soltar_so_a_propria_geracao",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "        soltar() { for (const g of geracoes()) quieto(() => unlinkSync(caminho(g))); },",
+    "para": "        soltar() { quieto(() => unlinkSync(caminho(n + 1))); },",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-toma-ilegivel-sem-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ac_trava_valida_lida_sem_conferir_o_ok",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "      if (legivel && donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };",
+    "para": "      if (donoDaMarca(l.valor, dono) === 'vivo') return { pid: l.valor.pid };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-toma-ilegivel-sem-apagar test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ad_tirar_devolve_sempre_null",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "    return avisoDaRetirada(retirarMarca(marca.arq, marca.impressao), recurso);",
+    "para": "    retirarMarca(marca.arq, marca.impressao);\n    return null;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-aviso-basal-vermelho test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ae_basal_vermelho_perde_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "{ avisoMarca = tirar(marca, rr.recurso); marca = undefined; }",
+    "para": "{ tirar(marca, rr.recurso); marca = undefined; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-aviso-basal-vermelho test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1af_erro_da_aplicacao_perde_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "{ resultados, ...(av === null ? {} : { aviso: [av] }) }",
+    "para": "{ resultados }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-aviso-no-erro: test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ag_erro_da_aplicacao_sempre_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "{ resultados, ...(av === null ? {} : { aviso: [av] }) }",
+    "para": "{ resultados, aviso: [av] }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-aviso-no-erro-marca-tirada test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ah_fim_perde_o_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "      avisoMarca = tirar(marca, rr.recurso);\n    }\n    resultados.push",
+    "para": "      tirar(marca, rr.recurso);\n    }\n    resultados.push",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-aviso-no-fim test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ai_resultado_sempre_traz_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "...(avisoMarca == null ? {} : { aviso: avisoMarca })",
+    "para": "...({ aviso: avisoMarca })",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-sem-aviso-quando-sai test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1aj_recurso_em_uso_do_mutar_diz_pid_0",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "${emUsoPor(e.pid, rr.recurso)}; nada foi aplicado",
+    "para": "está em uso pelo gate de pid ${e.pid}; nada foi aplicado",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-recurso-em-uso-trava-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ak_limpar_ignora_o_retorno_da_retirada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  if (t.retirar() !== true) throw marcaMudou(true);",
+    "para": "  t.retirar();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-depois-do-evento test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1an_erro_sem_recurso_traz_aviso_indefinido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "      let av = null;",
+    "para": "      let av;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-erro-sem-recurso-sem-aviso test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1am_limpar_tira_antes_do_evento_sob_a_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "\n  const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });\n  // a trava só sai depois de a marca sair: com erro de disco ela fica (dono morto quando o processo sai) e o evento fica; repetir é seguro\n  if (t.retirar() !== true) throw marcaMudou(true);",
+    "para": "\n  if (t.retirar() !== true) throw marcaMudou(true);\n  const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-depois-do-evento test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1al_limpar_marca_trocada_nao_solta_a_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "    t.soltar();\n    throw marcaMudou();",
+    "para": "    throw marcaMudou();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-sob-a-trava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1u_trava_sai_mesmo_com_erro_de_disco",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "  const r = t.retirar();\n  t.soltar();\n  return r;",
+    "para": "  try { return t.retirar(); } finally { t.soltar(); }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-erro-de-disco-nao-solta-as-travas test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1v_limpar_nao_solta_a_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  t.soltar();\n  return { ...gravado",
+    "para": "  return { ...gravado",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-deixa-a-pasta-vazia test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1w_aviso_true_avisa",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (saiu === true) return null;",
+    "para": "if (saiu === true) return 'x';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aviso-da-retirada test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1x_aviso_troca_os_textos",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "return saiu === false ?",
+    "para": "return saiu !== false ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=aviso-da-retirada test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1y_pid_zero_diz_gate_de_pid_0",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "export const emUsoPor = (pid, recurso) => (pid > 0",
+    "para": "export const emUsoPor = (pid, recurso) => (pid >= 0",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=preparar-trava-ilegivel-diz-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1z_gate_ilegivel_ganha_rabicho",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "${tirou.pid > 0 ? ' e a marca fica' : ''}",
+    "para": "${' e a marca fica'}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-trava-ilegivel-no-fim test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ao_marca_ausente_cria_trava",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (impressao(arq) === null) return { ausente: true };",
+    "para": "if (false) return { ausente: true };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=tomar-marca-ausente-nao-cria-nada test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ap_sem_eu_grava_o_pid_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "eu ?? { pid: process.pid, inicio: 'desconhecido' }",
+    "para": "eu ?? { pid: 1, inicio: 'desconhecido' }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=tomar-sem-eu-grava-dono-desconhecido test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1aq_trava_de_outra_impressao_conta",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "f.startsWith(pre) && /^[0-9]+$/.test(f.slice(pre.length))",
+    "para": "/^[0-9]+$/.test(f.slice(pre.length))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-de-outra-impressao-nao-conta test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ar_sufixo_nao_numerico_e_geracao",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "f.startsWith(pre) && /^[0-9]+$/.test(f.slice(pre.length))",
+    "para": "f.startsWith(pre)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-com-sufixo-nao-numerico test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1as_geracoes_em_ordem_de_texto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": ".sort((x, y) => x - y);",
+    "para": ".sort();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=dez-geracoes-a-maior-e-a-10 test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1at_uma_volta_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "volta < GERACOES_DA_TRAVA; volta++",
+    "para": "volta <= GERACOES_DA_TRAVA; volta++",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=tomar-50-voltas-no-limite test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1au_uma_volta_a_menos",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "const GERACOES_DA_TRAVA = 50;",
+    "para": "const GERACOES_DA_TRAVA = 49;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=tomar-50-voltas-no-limite test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1av_fim_das_voltas_com_pid_errado",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "  return { pid: 0 };\n}\n\n/**\n * Tira a marca SÓ",
+    "para": "  return { pid: 1 };\n}\n\n/**\n * Tira a marca SÓ",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=tomar-50-voltas-no-limite test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1aw_geracao_sumida_vira_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (!l.ok && l.motivo === 'ausente') continue;",
+    "para": "if (false) continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-que-sai-entre-a-listagem-e-a-leitura-relista test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ax_trava_sem_pid_inteiro_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "Number.isInteger(v?.pid) && v.pid > 0",
+    "para": "v?.pid > 0",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-sem-forma-e-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ay_trava_com_pid_zero_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "v.pid > 0 && typeof",
+    "para": "v.pid >= 0 && typeof",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-sem-forma-e-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1az_trava_sem_inicio_texto_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "&& typeof v.inicio === 'string'",
+    "para": "&& true",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-sem-forma-e-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ba_trava_nula_derruba_a_leitura",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "Number.isInteger(v?.pid)",
+    "para": "Number.isInteger(v.pid)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=trava-sem-forma-e-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bb_retirar_sem_marca_diz_false",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "          if (agora === null) return true;",
+    "para": "          if (agora === null) return false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-marca-some-com-a-trava-na-mao test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bc_enoent_ao_apagar_sobe",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (e?.code !== 'ENOENT') throw e;",
+    "para": "if (true) throw e;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-enoent-ao-apagar-ja-tirou test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bd_retirar_sem_eu_vira_desconhecido",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "export function retirarMarca(arq, impressaoLida, eu = euMesmo(), opcoes = {}) {",
+    "para": "export function retirarMarca(arq, impressaoLida, eu = null, opcoes = {}) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=retirar-sem-eu-usa-este-processo test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1be_preparar_ignora_o_eu_recebido",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "const tirou = retirarMarca(arqMarca(dir, projeto, recurso), l.impressao, eu);",
+    "para": "const tirou = retirarMarca(arqMarca(dir, projeto, recurso), l.impressao);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=preparar-grava-a-trava-com-o-eu-recebido test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bf_retirar_marca_ausente_diz_false",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "  if (t.ausente === true) return true;\n  if (t.retirar === undefined) return { pid: t.pid };",
+    "para": "  if (t.ausente === true) return false;\n  if (t.retirar === undefined) return { pid: t.pid };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=tomar-marca-ausente-nao-cria-nada test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bg_limpar_marca_que_some_vira_em_uso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  if (t.ausente === true) throw marcaMudou();\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-some-entre-a-conferencia-e-a-trava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bh_limpar_trava_alheia_vence_a_marca_trocada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "if (impressao(arq) !== l.impressao) throw marcaMudou();",
+    "para": "if (false) throw marcaMudou();",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-na-conferencia-vence-a-trava-alheia test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bi_limpar_erro_passageiro_nao_grava",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "    const gravado = deps.gravarSemPlano(c, 'recurso.limpo', { recurso: nome });\n    const saiu = retirarMarca",
+    "para": "    const gravado = {};\n    const saiu = retirarMarca",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-passageiro-na-trava-ainda-limpa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bj_limpar_erro_passageiro_nao_e_limpo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "    return { ...gravado, recurso: nome, limpo: true };\n  }\n  if (t.ausente",
+    "para": "    return { ...gravado, recurso: nome, limpo: false };\n  }\n  if (t.ausente",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-passageiro-na-trava-ainda-limpa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bk_em_uso_sem_evento_diz_que_gravou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "'o evento recurso.limpo já foi gravado e a marca fica; repita' : 'nada foi tirado nem gravado'}",
+    "para": "'nada foi tirado nem gravado' : 'o evento recurso.limpo já foi gravado e a marca fica; repita'}",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-em-uso-nao-grava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bl_em_uso_depois_do_evento_diz_nada_gravado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "    if (saiu !== true) throw emUso(saiu.pid, true);",
+    "para": "    if (saiu !== true) throw emUso(saiu.pid, false);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-de-disco-e-trava-alheia test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bm_marca_trocada_sob_a_trava_diz_que_gravou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "  if (!t.conferir()) {\n    t.soltar();\n    throw marcaMudou();",
+    "para": "  if (!t.conferir()) {\n    t.soltar();\n    throw marcaMudou(true);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-marca-trocada-sob-a-trava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bn_trava_ocupada_diz_que_gravou",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "if (t.retirar === undefined) throw emUso(t.pid);",
+    "para": "if (t.retirar === undefined) throw emUso(t.pid, true);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-em-uso-nao-grava test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bo_gate_marca_trocada_cai_no_outro_ramo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/gate-task.mjs",
+    "de": "else if (tirou === false) aviso(",
+    "para": "else if (false) aviso(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=gate-marca-trocada-no-fim test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bp_aviso_do_espelho_apaga_o_da_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "aviso: [...(erro.extra?.aviso ?? []), aviso] };",
+    "para": "aviso: [aviso] };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-aviso-no-erro-e-no-espelho test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bq_excecao_perde_o_aviso_da_marca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "      if (av !== null) throw new Falha('excecao'",
+    "para": "      if (false) throw new Falha('excecao'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-excecao-leva-o-aviso test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1br_excecao_sem_trava_alheia_vira_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "      if (av !== null) throw new Falha('excecao'",
+    "para": "      if (true) throw new Falha('excecao'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-excecao-sem-trava-alheia test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bs_excecao_perde_os_resultados",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-mutacoes.mjs",
+    "de": "{ resultados, aviso: [av] });",
+    "para": "{ aviso: [av] });",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=mutar-excecao-leva-o-aviso test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1bt_retirada_do_catch_sem_a_opcao_do_limpar",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop-recurso.mjs",
+    "de": "const saiu = retirarMarca(arq, l.impressao, eu, opcoes);",
+    "para": "const saiu = retirarMarca(arq, l.impressao, eu);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=limpar-erro-passageiro-com-trava-ilegivel-ainda-limpa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "RG_dono_ilegivel_conta_como_morto",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (p.estado === 'ilegivel') return 'vivo';",
+    "para": "if (p.estado === 'ilegivel') return 'morto';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ps-ilegivel test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "RI_sem_ps_o_eu_deixa_de_ser_nulo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "p.estado === 'vivo' ? { pid: process.pid, inicio: p.inicio } : null;",
+    "para": "p.estado === 'vivo' ? { pid: process.pid, inicio: p.inicio } : { pid: process.pid, inicio: 'desconhecido' };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ps-ilegivel-ninguem-e-dado-como-morto test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "RJ_preparar_nao_recusa_marca_de_dono_vivo",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/restauro.mjs",
+    "de": "if (donoDaMarca(l.marca, eu) === 'vivo') throw recursoEmUso(recurso, l.marca.pid);",
+    "para": "if (donoDaMarca(l.marca, eu) === 'nunca') throw recursoEmUso(recurso, l.marca.pid);",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=ps-ilegivel-marca-de-dono-vivo-recusa test/restauro-marca-atomica.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

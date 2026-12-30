@@ -867,7 +867,7 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     const amb = ambiente();
     amb.aprovar('T1');
     assert.equal(amb.cli(['integrar', 'T1'], { extra: { GIT_FALHAR: 'worktree remove' } }).j.erro, 'fechar_falhou');
-    const wt = join(amb.dir, '.harness', 'worktrees', 'T1');
+    const wt = amb.wt('T1');
     const sujo = join(wt, 'sujeira.txt');
     writeFileSync(sujo, 'x\n');
     assert.equal(amb.cli(['fechar', 'T1']).j.erro, 'worktree_suja');
@@ -903,7 +903,7 @@ describe('operacao.falhou: o que falha no integrar e no abrir deixa rastro', () 
     const r = amb.cli(['fechar', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(r.j.erro, undefined);
-    assert.equal(existsSync(join(amb.dir, '.harness', 'worktrees', 'T1')), false, 'a worktree saiu');
+    for (const pasta of [join(amb.dir, '.harness', 'worktrees', 'T1'), join(amb.dir, '.harness', 'worktrees', 'GM-10', 'T1')]) assert.equal(existsSync(pasta), false, `a worktree saiu de ${pasta}`);
   });
 
   test('abrir-e-fechar-com-entrega-publicada-nao-gravam: resolverOperacao nunca troca o resultado nem grava depois do encerramento (T43)', () => {

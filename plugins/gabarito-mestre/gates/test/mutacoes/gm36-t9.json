@@ -34,8 +34,8 @@
   {
     "nome": "T9e_a_resposta_omite_o_arquivo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "if (!Array.isArray(r.provas) || r.provas.length === 0) return '';",
-    "para": "return '';",
+    "de": "if (!Array.isArray(r.provas) || r.provas.length === 0) return avisoDoPlano;",
+    "para": "return avisoDoPlano;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=encerrar-diz-a-prova test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -618,16 +618,16 @@
   {
     "nome": "T9cn_a_pasta_da_entrega_vem_do_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "const dir = diario.dirEntrega(raiz, id);",
-    "para": "const dir = diario.dirEntrega(cwd, id);",
+    "de": "const dir = diario.dirEntrega(raiz, id);\n    const pasta",
+    "para": "const dir = diario.dirEntrega(cwd, id);\n    const pasta",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raiz-nao-e-o-cwd: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T9cp_os_planos_das_outras_entregas_vem_do_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "? lerTodosOsPlanos(raiz) :",
-    "para": "? lerTodosOsPlanos(cwd) :",
+    "de": "? lerTodosOsPlanos(raiz, busca, avisosDoPlano) :",
+    "para": "? lerTodosOsPlanos(cwd, busca, avisosDoPlano) :",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-raiz-nao-e-o-cwd: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -650,16 +650,16 @@
   {
     "nome": "T9co_a_prova_da_pr_roda_no_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "await provarPr(raiz, pr, opcoes,",
-    "para": "await provarPr(cwd, pr, opcoes,",
+    "de": "await provarPr(raiz, pr, { ...opcoes, orcamentoMs }, {",
+    "para": "await provarPr(cwd, pr, { ...opcoes, orcamentoMs }, {",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-base-da-raiz-nao-da-worktree: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T9cq_o_autor_do_evento_vem_do_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-    "de": "{ cwd: raiz, encoding: 'utf8', timeout: 1000 }",
-    "para": "{ cwd: cwd, encoding: 'utf8', timeout: 1000 }",
+    "de": "{ cwd: raiz, encoding: 'utf8', timeout: Math.max(1, Math.min(1000, busca.fim - busca.agora())) }",
+    "para": "{ cwd: cwd, encoding: 'utf8', timeout: Math.max(1, Math.min(1000, busca.fim - busca.agora())) }",
     "teste": "node --experimental-strip-types --test --test-name-pattern=^encerrar-autor-da-raiz: test/encerrar-acerto.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },

@@ -1,0 +1,154 @@
+[
+ {
+  "nome": "T4a_o_anel_isenta_o_que_nao_esta_na_lista",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "const isento = isentas.some((w) => norm.startsWith(`${w}/`));",
+  "para": "const isento = norm.includes('/.harness/worktrees/');",
+  "teste": "node --experimental-strip-types --test test/anel-worktree-entrega.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4b_isencao_por_prefixo_sem_barra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/aneis.ts",
+  "de": "const isento = isentas.some((w) => norm.startsWith(`${w}/`));",
+  "para": "const isento = isentas.some((w) => norm.startsWith(w));",
+  "teste": "node --experimental-strip-types --test test/anel-worktree-entrega.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c_o_achado_duplica",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "(?:[A-Z]+-\\d+\\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}\\/|[^/]+\\/)",
+  "para": "[^/]+\\/",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c2_entrega_com_1_letra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "(?:[A-Z]+-",
+  "para": "(?:[A-Z]-",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c3_entrega_com_1_digito",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "-\\d+\\/[A-Za-z0-9][A-Za-z0-9_-]",
+  "para": "-\\d\\/[A-Za-z0-9][A-Za-z0-9_-]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c4_id_nao_comeca_por_digito",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "\\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}",
+  "para": "\\/[A-Za-z][A-Za-z0-9_-]{0,31}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c5_id_sem_sublinhado",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "[A-Za-z0-9_-]{0,31}",
+  "para": "[A-Za-z0-9-]{0,31}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c6_id_sem_hifen",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "[A-Za-z0-9_-]{0,31}",
+  "para": "[A-Za-z0-9_]{0,31}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c7_id_ate_4",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "{0,31}\\/|[^/]+",
+  "para": "{0,3}\\/|[^/]+",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c8_id_ate_33",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "{0,31}\\/|[^/]+",
+  "para": "{0,32}\\/|[^/]+",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c9_entrega_em_minuscula",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "(?:[A-Z]+-\\d+\\/[A-Za-z0-9]",
+  "para": "(?:[A-Za-z]+-\\d+\\/[A-Za-z0-9]",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c10_id_so_T_numero",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "\\/[A-Za-z0-9][A-Za-z0-9_-]{0,31}\\/|",
+  "para": "\\/T\\d+[A-Za-z]?\\/|",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4c11_novo_sem_o_antigo",
+  "arquivo": "plugins/gabarito-mestre/gates/src/loop.ts",
+  "de": "\\/|[^/]+\\/)/, '')",
+  "para": "\\/)/, '')",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=t36-achados-versao test/loop.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d_o_painel_le_a_entrega_como_task",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "(?:[A-Z]+-\\\\d+/)?${id}",
+  "para": "([^/\\\\s]+)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d2_entrega_com_qualquer_nome",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "(?:[A-Z]+-\\\\d+/)?",
+  "para": "(?:[^/\\\\s]+/)?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d3_entrega_obrigatoria_no_painel",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "\\\\d+/)?${id}",
+  "para": "\\\\d+/)${id}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d4_varios_niveis_de_entrega",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "\\\\d+/)?${id}",
+  "para": "\\\\d+/)*${id}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d5_entrega_com_1_letra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "(?:[A-Z]+-\\\\d+/)?",
+  "para": "(?:[A-Z]-\\\\d+/)?",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T4d6_entrega_com_1_digito",
+  "arquivo": "plugins/gabarito-mestre/gates/src/painel-equipe.ts",
+  "de": "-\\\\d+/)?${id}",
+  "para": "-\\\\d/)?${id}",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=rotulo-do-shell test/painel-equipe.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

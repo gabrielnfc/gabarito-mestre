@@ -11,7 +11,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { casarAgente, casarVivo, coberturaDoOrquestrador, estadoDoVivo, higienizarDescricao, idsEncerrados, nomesPorPapel, papelDoAgente, projetarEquipe, resolverAtivos, sortearPacote, usoDoTranscript, validarNomesAgentes, validarPacote, validarStdinAgentes } from '../src/painel-equipe.ts';
+import { casarAgente, casarVivo, coberturaDoOrquestrador, estadoDoVivo, higienizarDescricao, idsEncerrados, nomesPorPapel, papelDoAgente, projetarEquipe, resolverAtivos, rotuloDoShell, sortearPacote, usoDoTranscript, validarNomesAgentes, validarPacote, validarStdinAgentes } from '../src/painel-equipe.ts';
 import { projetarPainel } from '../src/painel.ts';
 import { projetarDecisoes } from '../src/sombra.ts';
 import type { AgenteVivo, EntradaPainel, Evento, PacoteNomes, Plano, TipoEvento } from '../src/tipos.ts';
@@ -1094,6 +1094,24 @@ test('segundo-plano-no-agora: "Teste" com o dono, a description e o tempo; só c
   assert.deepEqual(sp.map((x) => x.acao), ['Teste', 'Comando', 'Comando'], 'npm test ⇒ Teste; o resto ⇒ Comando');
   assert.deepEqual(novo(PLANO, eventos, { agentes }).agora?.segundoPlano, [], 'sem lista ⇒ vazio');
   assert.deepEqual(novo(PLANO, eventos, { agentes: null, segundoPlano }).agora?.segundoPlano, [], 'sem mod ⇒ vazio');
+});
+
+test('rotulo-do-shell-le-a-task-dos-dois-caminhos (GM-37 T4): cwd na worktree nova ou na antiga dá a task, nunca o id da entrega', () => {
+  const task = (comando: string) => rotuloDoShell({ comando }).task;
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/T5 && npm test'), 'T5', 'caminho novo');
+  assert.equal(task('cd /repo/.harness/worktrees/T5 && npm test'), 'T5', 'caminho antigo');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/T12b/gates && npm test'), 'T12b', 'novo, task com letra');
+  assert.equal(task('cd /repo/.harness/worktrees/T7/T8 && npm test'), 'T7', 'antigo com pasta T8 dentro: a task é a 1ª');
+  assert.equal(task('cd /repo/.harness/worktrees/T7x/gates && npm test'), 'T7x', 'antigo com letra');
+  assert.equal(task('cd /repo/.harness/worktrees/T9-1/T1 && npm test'), null, 'T9-1 não tem a forma de entrega nem de task (T9 seguido de hífen): sem prova');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/src/T3 && ls'), null, 'pasta T3 dentro de uma pasta que não é task: só 1 nível de entrega (nunca palpite)');
+  assert.equal(task('cd /repo/.harness/worktrees/I1/T2 && ls'), null, 'antigo de id fora do padrão com pasta T2 dentro: sem prova, null');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/T4-bis && ls'), null, 'id de task fora de T<n>: o painel não palpita');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/GM-2/T3 && ls'), null, 'só 1 nível de entrega: GM-2 não é task');
+  assert.equal(task('cd /repo/.harness/worktrees/GMX-12/T5 && ls'), 'T5', 'entrega de 3 letras e 2 dígitos');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-2/T5 && ls'), 'T5', 'limite: o cwd da worktree de outra entrega também dá a task (a função não recebe a entrega)');
+  assert.equal(task('ls /repo/.harness/worktrees/GM-1'), null, 'só a entrega: não há task');
+  assert.equal(task('cd /repo/.harness/worktrees/GM-1/src && ls'), null, 'segundo nível que não é task');
 });
 
 test('sombra-ativa-no-agora: Sombra viva é linha do AGORA e cala a consulta sem registro no ATENÇÃO (FIEL-7)', () => {

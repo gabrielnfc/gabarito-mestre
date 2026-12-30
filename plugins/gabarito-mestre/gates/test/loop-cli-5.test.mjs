@@ -13,7 +13,7 @@ import { trilhaDe } from '../dist/trilha.js';
 import { estadoDe as estadoNucleo, ordenar as ordenarNucleo } from '../dist/loop.js';
 import { coberturaDoOrquestrador } from '../dist/painel-equipe.js';
 import * as diario from '../dist/diario.js';
-import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO, semDono } from './_loop-cli-helpers.mjs';
+import { g, AQUI, GITIGNORE_RAIZ, VERSAO_PLUGIN, CONFIG_PADRAO, planoDe, PLANO_PADRAO, ambiente, PLANO_REQ, IMPL_E, APROVA_E, INTEGRA_E, PROPOSTA, relogioDe, escreve, grava, bytesDoDiario, ambReq, comOrigin, proporArgs, CAPACIDADE_PADRAO, semDono, wtsNoDisco } from './_loop-cli-helpers.mjs';
 // --- corpo movido ---
 describe('GM-14 T34: pouso é regra do produto (FIEL-14 a, b, c, e, f)', () => {
   const PAINEL_CLI = join(AQUI, '..', 'scripts', 'painel.mjs');
@@ -1494,7 +1494,7 @@ describe('GM-21 T3: plano executável conferido antes do abrir e do proxima (REQ
   const MUT = [{ nome: 'm1', arquivo: 'src/t1.txt', de: 'a', para: 'b', teste: 'npm test' }];
   const ladoDe = (amb) => ({
     branches: g(amb.dir, 'branch', '--list', 'wt/*').trim(),
-    worktrees: existsSync(join(amb.dir, '.harness', 'worktrees')) ? readdirSync(join(amb.dir, '.harness', 'worktrees')) : [],
+    worktrees: wtsNoDisco(amb.dir),
   });
   const comTask = (extra = {}, config = CONFIG_PADRAO) => {
     const amb = ambiente({ config, plano: planoDe([{ id: 'T1', deps: [], arquivos: ['src/t1.txt'], ...extra }]) });
@@ -1570,7 +1570,7 @@ describe('GM-21 T3: plano executável conferido antes do abrir e do proxima (REQ
     const r = amb.cli(['abrir', 'T1']);
     assert.equal(r.rc, 0, r.out + r.err);
     assert.equal(r.j.task, 'T1');
-    assert.ok(existsSync(join(amb.dir, '.harness', 'worktrees', 'T1')));
+    assert.ok(existsSync(amb.wt('T1')));
     assert.equal(r.j.problemas, undefined);
   });
 

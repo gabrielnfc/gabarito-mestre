@@ -47,6 +47,7 @@ import * as diario from '../dist/diario.js';
 import { decidirEntrega, lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
+import { checkoutParaLer, definirPrazoGit, dirDoPlano } from '../lib/base-entrega.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import { avisoSemReview, revisadoNoHead } from './loop-veredito.mjs';
@@ -122,22 +123,51 @@ function contexto(cwd, flags) {
   return { cwd, raiz, entrega, dirEntrega: diario.dirEntrega(raiz, entrega), sessao: flags.sessao ?? 'loop' };
 }
 
-function carregarPlano(c) {
-  const arq = join(c.dirEntrega, 'plano.json');
-  const rel = relative(c.raiz, arq);
+/**
+ * Prazo de cada git da procura do checkout (`worktree list`, `log`, `status`): 1 s, e não os 5 s do padrão do módulo. Com o git travado a soma (no máximo 5 chamadas, sem a leitura
+ * do config de origin/HEAD) fica abaixo dos 10 s do hook que chama; o prazo volta ao padrão no fim, também em processo longo (o painel).
+ */
+const PRAZO_GIT_PLANO_MS = 1000;
+function comPrazoCurto(fn) {
+  definirPrazoGit(PRAZO_GIT_PLANO_MS);
+  try { return fn(); } finally { definirPrazoGit(); }
+}
+
+/**
+ * Onde ler o plano. `soRaiz` (o `executar`, que roda o deploy em `c.raiz`) segue lendo a raiz principal, como antes da GM-37; os outros leem de `dirDoPlano`
+ * (a pasta da entrega no checkout dela, que nunca lança). `{ dir, checkout, aviso }`.
+ */
+function ondeLerPlano(c, soRaiz) {
+  if (soRaiz) return { dir: c.dirEntrega, checkout: c.raiz, aviso: null };
+  const d = comPrazoCurto(() => dirDoPlano(c.raiz, c.entrega));
+  return { dir: d.dir, checkout: d.checkout, aviso: d.aviso };
+}
+
+/** Só o `executar`: a entrega está num checkout secundário e o plano nasceu lá? Diz onde, porque o deploy roda na raiz principal, que pode estar na branch de outra entrega. */
+function maisDoCheckout(c) {
+  const l = comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega));
+  if (l.motivo !== 'secundario') return '';
+  return `; a entrega ${c.entrega} está no checkout ${l.caminho} e o deploy roda em ${c.raiz}, que pode estar na branch de outra entrega: nada foi rodado`;
+}
+
+function carregarPlano(c, { soRaiz }) {
+  const onde = ondeLerPlano(c, soRaiz);
+  const arq = join(onde.dir, 'plano.json');
+  const rel = relative(onde.checkout, arq);
+  const nota = onde.aviso !== null ? ` (${onde.aviso})` : '';
   let texto;
   try {
     texto = readFileSync(arq, 'utf8');
   } catch (e) {
-    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há entrega a decidir`);
-    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})`);
+    if (e.code === 'ENOENT') throw new Falha('plano_ausente', `${rel} não existe: sem plano.json não há entrega a decidir${soRaiz ? maisDoCheckout(c) : ''}${nota}`);
+    throw new Falha('plano_invalido', `${rel} ilegível (${e.code ?? e.message})${nota}`);
   }
   let bruto;
-  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})`); }
+  try { bruto = JSON.parse(texto); } catch (e) { throw new Falha('plano_invalido', `${rel} não é JSON (${String(e.message).split('\n')[0]})${nota}`); }
   const v = validarPlano(bruto);
-  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}`);
-  if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"`);
-  return v.plano;
+  if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}${nota}`);
+  if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"${nota}`);
+  return { plano: v.plano, aviso: onde.aviso };
 }
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -245,26 +275,37 @@ export function pausado(c) {
   }
 }
 
-/** REQ-REG-1: `registro.md` rastreado e igual ao HEAD; senão `registro_nao_commitado` com o comando que o gera e commita. */
-function conferirRegistro(c) {
-  const caminho = relative(c.raiz, join(c.dirEntrega, 'registro.md'));
-  const falha = (porque) => new Falha('registro_nao_commitado', `${caminho} ${porque}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita só ele); a entrega não sobe sem o registro no HEAD`);
+/** REQ-REG-1: `registro.md` rastreado e igual ao HEAD do checkout da entrega (`checkoutParaLer`, não a pasta do plano); senão `registro_nao_commitado` com o comando que o gera e commita. `soRaiz` (o `executar`): a raiz principal, como antes. */
+function conferirRegistro(c, { soRaiz }) {
+  const onde = soRaiz ? c.raiz : comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho;
+  const caminho = join('.harness', 'entregas', c.entrega, 'registro.md');
+  const falha = (porque) => new Falha('registro_nao_commitado', `${caminho} ${porque}${onde !== c.raiz ? ` (em ${onde})` : ''}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita só ele); a entrega não sobe sem o registro no HEAD`);
   try {
-    git(c.raiz, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', caminho);
+    git(onde, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', caminho);
   } catch {
     throw falha('não está no git');
   }
   try {
-    git(c.raiz, '--literal-pathspecs', 'diff', '--quiet', 'HEAD', '--', caminho);
+    git(onde, '--literal-pathspecs', 'diff', '--quiet', 'HEAD', '--', caminho);
   } catch {
     throw falha('tem mudança sem commit');
   }
 }
 
 /** P3 a P6: pausa, plano, diário, entrega completa e política efetiva. Nada gravado. */
-function preparar(c, agoraMs, { conferirPausa = true } = {}) {
+function preparar(c, agoraMs, { conferirPausa = true, soRaiz = false } = {}) {
   if (conferirPausa && pausado(c)) throw new Falha('pausado', '.harness/PAUSAR presente: nada roda');
-  const plano = carregarPlano(c);
+  const { plano, aviso: avisoPlano } = carregarPlano(c, { soRaiz });
+  try {
+    return prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano });
+  } catch (e) {
+    // o aviso do checkout nunca se perde: a recusa de depois do plano (registro, entrega incompleta…) também o leva
+    if (e instanceof Falha && avisoPlano !== null) e.extra = { ...e.extra, aviso_plano: avisoPlano };
+    throw e;
+  }
+}
+
+function prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano }) {
   const linhasPorArquivo = new Map();
   const eventos = lerDiarioEstrito(c.dirEntrega, linhasPorArquivo);
   conferirAncora(c, linhasPorArquivo);
@@ -274,13 +315,14 @@ function preparar(c, agoraMs, { conferirPausa = true } = {}) {
   if (acao.tipo !== 'concluir') {
     throw new Falha('entrega_incompleta', `a entrega só sobe com todas as tasks integradas (próxima ação do loop: ${acao.tipo}${acao.motivo ? ` — ${acao.motivo}` : ''})`, { acao });
   }
-  conferirRegistro(c);
+  conferirRegistro(c, { soRaiz });
   const { config, resolvida, avisos } = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega });
   config.base = resolvida.base;
   const efetiva = politicaEfetiva(config, plano.politica_entrega);
   if (!efetiva.ok) throw new Falha(efetiva.erro, efetiva.mensagem);
   return {
     plano, eventos, config, efetiva, agoraMs,
+    ...(avisoPlano !== null ? { avisoPlano } : {}),
     ...(avisos.length > 0 ? { aviso: avisos.join(' | ') } : {}),
   };
 }
@@ -329,6 +371,7 @@ export function decidirAgora(cwd, opts = {}) {
     return {
       ok: true, decisao, politica: p.efetiva.politica,
       ...(p.aviso !== undefined ? { aviso: p.aviso } : {}),
+      ...(p.avisoPlano !== undefined ? { aviso_plano: p.avisoPlano } : {}),
       ...(semReview ? { aviso_review: avisoSemReview(head) } : {}),
     };
   } catch (e) {
@@ -406,7 +449,7 @@ export function devolverEntrega(cwd, opts = {}) {
     lock = pegarLock(c.dirEntrega);
     const p = preparar(c, agoraMs);
     const decisao = decisaoDe(p);
-    const base = p.aviso !== undefined ? { aviso: p.aviso } : {};
+    const base = { ...(p.aviso !== undefined ? { aviso: p.aviso } : {}), ...(p.avisoPlano !== undefined ? { aviso_plano: p.avisoPlano } : {}) };
     if (decisao.tipo !== 'subir') {
       return { ok: false, erro: 'nao_subiu', mensagem: `a decisão é "${decisao.tipo}", não "subir": só o deploy que \`executar\` rodaria pode ser devolvido; nada foi gravado`, decisao, ...base };
     }
@@ -577,7 +620,7 @@ export async function executarEntrega(cwd, opts = {}) {
     validarForma({ entrega: opts.entrega, sessao: opts.sessao });
     const c = contexto(cwd, { entrega: opts.entrega, sessao: opts.sessao });
     lock = pegarLock(c.dirEntrega);
-    const p = preparar(c, agoraMs);
+    const p = preparar(c, agoraMs, { soRaiz: true });
     conferirCheckout(c);
     const decisao = decisaoDe(p);
     const base = p.aviso !== undefined ? { aviso: p.aviso } : {};

@@ -106,7 +106,7 @@
  {
   "nome": "T1n_mutacoes_sem_olhar_o_diretorio",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0]);",
+  "de": "return papel === 'implementador' && worktreeDaTask(cwd, ancora, mais[0], mais.slice(1));",
   "para": "return papel === 'implementador';",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-so-na-propria-worktree test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
@@ -442,8 +442,8 @@
  {
   "nome": "T1zo_worktree_com_prefixo_igual",
   "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
-  "de": "return c === base || c.startsWith(`${base}/`);",
-  "para": "return c.startsWith(base);",
+  "de": "l.tarefa !== tarefa) return false;",
+  "para": "!l.tarefa.startsWith(tarefa)) return false;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=mutacoes-so-na-propria-worktree test/guarda-comandos.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },

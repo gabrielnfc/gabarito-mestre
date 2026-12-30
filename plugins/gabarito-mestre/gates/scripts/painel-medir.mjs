@@ -32,16 +32,32 @@ import { ehViradaDePreVersao, preVersoesDe, temOnboarding, versaoAlvo } from '..
 import { podeTrabalhar } from '../dist/vaga.js';
 import { idPadraoDe, lerBaseDaEntrega } from '../lib/config.mjs';
 import { lerConfigEntrega, resolverBaseEntrega } from '../dist/entrega.js';
+import { definirPrazoGit, dirDoPlano } from '../lib/base-entrega.mjs';
 import { contexto } from './loop.mjs';
 
 const ID_FORA_RE = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 const CAMPOS_PR = 'number,state,baseRefName,headRefName,title,mergedAt,mergeCommit,isDraft';
 const SHA_GIT_RE = /^[0-9a-f]{40,64}$/;
 
+/** `dirDoPlano` com 1 s por git (e não os 5 s do padrão): a soma, com o git travado, cabe no prazo de quem chama; o prazo volta ao padrão (o `medir` roda dentro do mod). */
+function dirDoPlanoCurto(raiz, id) {
+  definirPrazoGit(1000);
+  try { return dirDoPlano(raiz, id); } finally { definirPrazoGit(); }
+}
+
+/** O aviso do checkout da entrega entra uma vez só em `avisos` (nunca em `falhas`). */
+function avisar(avisos, aviso) {
+  const texto = aviso === null || aviso === undefined ? null : String(aviso).slice(0, 160);
+  if (texto !== null && !avisos.includes(texto)) avisos.push(texto);
+}
+
 /** GM-21 DT1: as tasks do `plano.json` VÁLIDO de `dir` (`{tasks: [id…]}`); ausente, ilegível ou inválido ⇒ `null` (a regra de hoje). Nunca lança. */
-function planoDaEntrega(dir) {
+function planoDaEntrega(raiz, id, avisos) {
   try {
-    const v = validarPlano(JSON.parse(readFileSync(join(dir, 'plano.json'), 'utf8')));
+    // GM-37 T9: o plano é o do checkout da entrega (`dirDoPlano`, que nunca lança); o diário segue na raiz principal. O aviso do git vai a `avisos`, nunca a `falhas`.
+    const d = dirDoPlanoCurto(raiz, id);
+    avisar(avisos, d.aviso);
+    const v = validarPlano(JSON.parse(readFileSync(join(d.dir, 'plano.json'), 'utf8')));
     return v.ok ? { tasks: v.plano.tasks.map((t) => t.id) } : null;
   } catch {
     return null;
@@ -328,7 +344,9 @@ export function medir(cwd, opcoes = {}) {
     if (id !== null) {
       const reId = new RegExp(`^(?:${idPadrao})$`); // `idPadraoDe` (a fonte única) só devolve regex válida
       for (const s of specsDaEntrega(cwd, id, reId, falhas)) fatos.push({ chave: 'spec', fonte: 'arquivo', valor: s });
-      const arqPlano = join(dir, 'plano.json');
+      const doPlano = dirDoPlanoCurto(raiz, id); // GM-37 T9: o plano do checkout da entrega; o aviso do git entra em `avisos`
+      avisar(avisosBase, doPlano.aviso);
+      const arqPlano = join(doPlano.dir, 'plano.json');
       if (existsSync(arqPlano)) {
         try {
           const p = JSON.parse(readFileSync(arqPlano, 'utf8'));
@@ -476,7 +494,7 @@ export function medir(cwd, opcoes = {}) {
         const lido = lerEstrito(alvo.dir);
         if (!lido.ok) { falhas.push(`diario_corrompido: ${lido.motivo}`); break; }
         // GM-21 DT1: a regra única também olha o plano da entrega (`plano.json` válido de `alvo.dir`; ausente ou inválido ⇒ sem plano, a regra de hoje)
-        const plano = planoDaEntrega(alvo.dir);
+        const plano = planoDaEntrega(raiz, alvo.id, avisosBase);
         // (o aviso de plano aberto não sai aqui: o mod descarta a saída do `medir`; ele sai no `painel.mjs estado`, `avisoDePlanoAberto`)
         if (!podeEncerrar(lido.eventos, alvo.id, pr, baseEntrega, plano)) continue; // a regra única, com a base da entrega (REQ-CRD-2)
         const dados = { entrega: alvo.id, pr: pr.numero, via: pr.via, mergeado_em: pr.mergeado_em, ...(pr.sha ? { sha: pr.sha } : {}) };
@@ -488,7 +506,7 @@ export function medir(cwd, opcoes = {}) {
         const lido = lerEstrito(alvo.dir);
         if (!lido.ok) continue;
         const n = prSoPeloTitulo(lido.eventos, alvo.id, baseEntrega);
-        const planoDele = planoDaEntrega(alvo.dir);
+        const planoDele = planoDaEntrega(raiz, alvo.id, avisosBase);
         if (planoDele !== null && planoAberto(planoDele.tasks, lido.eventos)) continue; // plano aberto: o aviso próprio dele (painel.mjs estado) já fala, e o `medir` nunca o traz
         if (n !== null && encerrar.some((x) => x.alvo === alvo && x.pr.numero === n && x.pr.via === 'titulo')) {
           avisosBase.push(`PR #${n} da entrega ${alvo.id} casado só pelo título: não publica a entrega; para confirmar, rode /gabarito-mestre:encerrar ${alvo.id} ${n}`);

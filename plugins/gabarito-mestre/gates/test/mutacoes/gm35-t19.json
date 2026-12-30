@@ -74,8 +74,8 @@
  {
   "nome": "T19j_acerto_sem_diario_volta_a_recusar",
   "arquivo": "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
-  "de": "if (!parcial && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return await",
-  "para": "if (false && lerPlanoDaProva(c.dirEntrega).estado !== 'ausente') return await",
+  "de": "if (doAcerto !== null && doAcerto.estado !== 'ausente') return await",
+  "para": "if (false) return await",
   "teste": "node --experimental-strip-types --test --test-name-pattern=fumaca-acerto-do-dono test/fumaca-painel-real.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
