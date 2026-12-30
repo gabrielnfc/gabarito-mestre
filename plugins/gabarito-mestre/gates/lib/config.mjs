@@ -137,12 +137,12 @@ function lerOriginDoGit(raiz) {
   }
 }
 
-const origens = new Map(); // realpath(raiz) → retorno de `lerOriginDoGit`, só quando o git respondeu (config presente, ausente ou inválido)
+const origens = new Map(); // realpath(raiz) → retorno de `lerOriginDoGit`, só com o config lido
 const chaveDaRaiz = (raiz) => { try { return realpathSync(raiz); } catch { return raiz; } };
 
 /**
- * GM-38 T6 (REQ-GIT-1): `lerOriginDoGit` 1 vez por processo e raiz. Leitura que o git não fez (falhou ou estourou o prazo) não fica guardada: a próxima pergunta
- * tenta de novo. Sai sempre uma cópia: quem recebe pode mudar o objeto. `esquecerConfigOrigin` (por `esquecerWorktrees`) apaga o guardado.
+ * GM-38 T6 (REQ-GIT-1): `lerOriginDoGit` 1 vez por processo e raiz. Só o config lido fica guardado: leitura que falhou ou estourou o prazo, e ref ou arquivo
+ * ausente ou inválido, que alguém pode reparar no mesmo processo, a próxima pergunta tenta de novo. Sai sempre uma cópia: quem recebe pode mudar o objeto. `esquecerConfigOrigin` (por `esquecerWorktrees`) apaga o guardado.
  */
 function lerRawOrigin(raiz) {
   if (typeof raiz !== 'string' || raiz === '') return lerOriginDoGit(raiz); // o realpath de '' é o cwd, que não é a raiz consultada
@@ -150,7 +150,7 @@ function lerRawOrigin(raiz) {
   const guardado = origens.get(chave);
   if (guardado !== undefined) return structuredClone(guardado);
   const lido = lerOriginDoGit(raiz);
-  if (lido.motivo !== MOTIVO_ORIGIN_REFS_NAO_LIDAS && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(chave, structuredClone(lido));
+  if (lido.raw !== null) origens.set(chave, structuredClone(lido));
   return lido;
 }
 

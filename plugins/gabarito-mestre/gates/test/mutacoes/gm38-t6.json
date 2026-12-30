@@ -10,17 +10,17 @@
   {
     "nome": "T6b_guarda_tambem_a_leitura_que_falhou",
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-    "de": "  if (lido.motivo !== MOTIVO_ORIGIN_REFS_NAO_LIDAS && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(",
+    "de": "  if (lido.raw !== null) origens.set(",
     "para": "  origens.set(",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 4\" test/config-prazo.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T6b2_guarda_a_falha_do_arquivo",
+    "nome": "T6b2_guarda_a_ausencia_e_o_invalido",
     "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
-    "de": " && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(",
-    "para": ") origens.set(",
-    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 4\" test/config-prazo.test.mjs",
+    "de": "  if (lido.raw !== null) origens.set(",
+    "para": "  if (lido.motivo !== MOTIVO_ORIGIN_REFS_NAO_LIDAS && lido.motivo !== MOTIVO_ORIGIN_CONFIG_NAO_LIDA) origens.set(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"quem o repara\" test/config-prazo.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {

@@ -128,18 +128,12 @@ describe('config-lido-uma-vez', () => {
     assert.equal(g.n(SHOW_HEAD), 1, 'o config do HEAD é outra leitura');
   });
 
-  for (const [nome, config, opcoes, chamadas] of [
-    ['sem a ref', '{}', { ref: false }, [1, 0]],
-    ['sem o arquivo na ref', undefined, {}, [1, 1]],
-    ['JSON ilegível', '{', {}, [1, 1]],
-  ]) {
-    test(`config-lido-uma-vez: o git respondeu e não há config (${nome}) ⇒ também se pergunta 1 vez, com o mesmo motivo`, () => {
+  for (const [nome, config, opcoes] of [['sem a ref', '{}', { ref: false }], ['sem o arquivo na ref', undefined, {}], ['JSON ilegível', '{', {}]]) {
+    test(`config-lido-uma-vez: não há config (${nome}) ⇒ nada fica guardado: quem o repara no mesmo processo o vê na leitura seguinte`, () => {
       const r = repo(config, opcoes);
-      const g = usar(gitFalso());
-      const um = lerConfigOrigin(r);
-      assert.equal(um.cfg, null);
-      assert.deepEqual(lerConfigOrigin(r), um);
-      assert.deepEqual(deOrigin(g), chamadas);
+      assert.equal(lerConfigOrigin(r).cfg, null);
+      trocar(r, COM_ID('^AB-\\d+$'));
+      assert.deepEqual(lerConfigOrigin(r).cfg, COM_ID('^AB-\\d+$'));
     });
   }
 
