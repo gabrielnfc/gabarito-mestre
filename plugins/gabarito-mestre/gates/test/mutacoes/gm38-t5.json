@@ -152,6 +152,14 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
+    "nome": "T5u_fechamento_da_entrada_ignorado",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    entrada.on('end', () => terminar(lido()));",
+    "para": "",
+    "teste": "node --test --test-name-pattern=cena-7 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
     "nome": "T5t_estouro_segue_para_a_classificacao",
     "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
     "de": "    emitir(negar(MSG_ESTOURO));\n    return;",

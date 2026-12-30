@@ -4,8 +4,10 @@
  *
  * "Estouro": 2 s sem dado novo, confirmados depois de uma volta do laço de eventos, e o que foi lido não é JSON completo.
  *
- * Nenhuma asserção depende de a máquina estar livre: o teto de tempo vale para a MELHOR das rodadas (o prazo certo aparece em alguma), a saída vale para
- * todas, e a cena dos pedaços é refeita só quando o próprio pai registrou que atrasou um pedaço além do prazo.
+ * Carga da máquina não derruba cena com a saída certa:
+ * - o valor do prazo (2 s) é lido pela sonda no instante em que a guarda o arma, não pelo relógio de parede;
+ * - teto de tempo é o limite do hook (5 s), na melhor de 3 rodadas, ou desconta a partida do processo (conta do último prazo armado, ou de uma chamada pequena);
+ * - a saída vale para todas as rodadas. Cena em que o pai entrega em hora marcada é refeita só quando o próprio pai registrou que entregou tarde (`emDia`).
  *
  * MUTAÇÕES PRESCRITAS: `test/mutacoes/gm38-t5.json`. A medição com carga (cenas 7 e 8, 400 rodadas) está em `docs/aprendizados/gm38-medicoes/m11-leitura-da-guarda.md`.
  */
@@ -19,7 +21,8 @@ import { GATES, GUARDA, eventosDe, montar, rodarBruto } from './_adaptador-helpe
 import { semVaga } from '../dist/vaga.js';
 
 const OCIOSO_MS = 2000;
-const TETO_MS = 2500;
+/** `timeout` da guarda em hooks.json: decisão depois disso não vale. */
+const LIMITE_DO_HOOK_MS = 5000;
 const espera = (ms) => new Promise((r) => setTimeout(r, ms));
 const SPIKE = { agent_id: 'a1', agent_type: 'gabarito-mestre:gabarito-spike' };
 const PSQL = 'psql -h db.prod.exemplo.com -c "select 1"';
@@ -28,15 +31,16 @@ let repo;
 let sonda;
 before(() => {
   repo = montar();
-  // Sonda carregada antes da guarda: avisa em stderr quando o prazo é armado e, com SONDA_BLOQUEIA, tira a CPU do processo nesse instante exato
+  // Sonda carregada antes da guarda: diz em stderr cada prazo armado (valor e hora) e, com SONDA_BLOQUEIA, tira a CPU do processo no 1º, nesse instante exato
   // (o laço de eventos volta com o prazo já vencido e a entrada à espera no cano). O produto não muda.
   sonda = join(mkdtempSync(join(tmpdir(), 'gm-leitura-')), 'sonda.mjs');
   writeFileSync(sonda, `import { writeSync } from 'node:fs';
 const real = globalThis.setTimeout; let ja = false;
 globalThis.setTimeout = (f, ms, ...r) => {
   const t = real(f, ms, ...r);
-  if (!ja && ms === ${OCIOSO_MS}) {
-    ja = true; writeSync(2, 'ARMADO\\n');
+  writeSync(2, 'ARMADO ' + ms + ' ' + Date.now() + '\\n');
+  if (!ja) {
+    ja = true;
     const b = Number(process.env.SONDA_BLOQUEIA ?? 0);
     if (b > 0) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, b);
   }
@@ -48,7 +52,16 @@ globalThis.setTimeout = (f, ms, ...r) => {
 const envelope = (tool_name, tool_input, extra = {}, raiz = repo) =>
   JSON.stringify({ hook_event_name: 'PreToolUse', tool_name, tool_input, permission_mode: 'default', session_id: 's-leitura', cwd: raiz, ...extra });
 
-/** Abre a guarda e entrega a entrada por `entregar(p, armado)`. Devolve a saída, o tempo desde a entrada na mão dela e se foi cortada (`preso`). */
+/** Separa do stderr as linhas da sonda: `prazos` (valores armados) e `ultimo` (hora do último). */
+function lerSonda(stderr) {
+  const linhas = [...stderr.matchAll(/^ARMADO (\d+) (\d+)\n/gm)];
+  return { prazos: linhas.map((l) => Number(l[1])), ultimo: Number(linhas.at(-1)?.[2]), resto: stderr.replace(/^ARMADO \d+ \d+\n/gm, '') };
+}
+
+/**
+ * Abre a guarda e entrega a entrada por `entregar(p, armado)`; `armado` dá a hora do 1º prazo (null se o processo saiu sem armar).
+ * Devolve a saída, `ms` desde a partida, se foi cortada (`preso`) e, com a sonda, `prazos` e `desdeOPrazo` (ms do último prazo armado até a saída).
+ */
 function chamar(entregar, { raiz = repo, bin = GUARDA, comando = [process.execPath, bin], comSonda = false, env = {}, corte = 15000 } = {}) {
   return new Promise((resolver) => {
     const tmp = mkdtempSync(join(tmpdir(), 'gm-leitura-tmp-'));
@@ -67,14 +80,16 @@ function chamar(entregar, { raiz = repo, bin = GUARDA, comando = [process.execPa
     let avisar;
     const armado = new Promise((r) => { avisar = r; });
     p.stdout.on('data', (d) => { stdout += d; });
-    p.stderr.on('data', (d) => { stderr += d; if (stderr.includes('ARMADO\n')) avisar(true); });
+    p.stderr.on('data', (d) => { stderr += d; const m = /^ARMADO \d+ (\d+)\n/m.exec(stderr); if (m) avisar(Number(m[1])); });
     p.stdin.on('error', () => {}); // a guarda pode sair com a entrada aberta
     const relogio = setTimeout(() => { preso = true; p.kill('SIGKILL'); }, corte);
     p.on('close', (status) => {
       clearTimeout(relogio);
-      avisar(false);
+      avisar(null);
       p.stdin.destroy();
-      resolver({ status, stdout: stdout.replaceAll(raiz, '{R}'), stderr: stderr.replace('ARMADO\n', ''), ms: Date.now() - t0, preso });
+      const fim = Date.now();
+      const { prazos, ultimo, resto } = lerSonda(stderr);
+      resolver({ status, stdout: stdout.replaceAll(raiz, '{R}'), stderr: resto, ms: fim - t0, preso, prazos, desdeOPrazo: fim - ultimo });
     });
     entregar(p, armado);
   });
@@ -82,6 +97,31 @@ function chamar(entregar, { raiz = repo, bin = GUARDA, comando = [process.execPa
 const inteira = (texto) => (p) => p.stdin.end(texto);
 const semFechar = (texto) => (p) => { if (texto !== '') p.stdin.write(texto); };
 const vezes = (n, f) => Promise.all(Array.from({ length: n }, (_, i) => f(i)));
+
+/**
+ * Cena com entrega em hora marcada: `cena(ate)` chama `ate(hora)` logo depois de cada entrega. Entrega depois da hora é atraso do PAI (a guarda faz certo em
+ * estourar): a rodada é refeita. A decisão nunca refaz a rodada: errada com a entrega em dia, cai na hora.
+ */
+async function emDia(cena) {
+  for (let volta = 1; volta <= 10; volta++) {
+    let tarde = false;
+    const r = await cena((hora) => { if (Date.now() > hora) tarde = true; });
+    if (!tarde) return r;
+  }
+  return assert.fail('o pai entregou tarde em 10 voltas: a cena não aconteceu');
+}
+/** Folga entre a entrega e a hora em que a guarda estouraria. */
+const FOLGA_MS = 200;
+
+/** Entrada que o pai nunca fecha: todo prazo armado é o de 2 s, a guarda esperou por ele e respondeu dentro do limite do hook. */
+function confereOPrazo(rs) {
+  for (const r of rs) {
+    assert.ok(r.prazos.length > 0 && r.prazos.every((ms) => ms === OCIOSO_MS), `prazos armados: ${r.prazos}`);
+    assert.ok(r.ms >= OCIOSO_MS, `não esperou o prazo: ${r.ms} ms`);
+  }
+  const melhor = Math.min(...rs.map((r) => r.ms));
+  assert.ok(melhor < LIMITE_DO_HOOK_MS, `melhor de ${rs.length}: ${melhor} ms`);
+}
 
 const saida = (decisao, motivo) => `${JSON.stringify({ hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: decisao, permissionDecisionReason: motivo } })}\n`;
 const ASK_PSQL = saida('ask', 'leitura em PRODUÇÃO em db.prod.exemplo.com exige confirmação humana');
@@ -130,18 +170,27 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
     // caractere de vários bytes partido entre 2 pedaços chega inteiro
     const acento = Buffer.from(envelope('Read', { file_path: join(repo, 'ção', '.env') }));
     const meio = acento.indexOf(Buffer.from('ç')) + 1;
-    const r = await chamar(async (p, armado) => { p.stdin.write(acento.subarray(0, meio)); await armado; await espera(200); p.stdin.end(acento.subarray(meio)); }, { comSonda: true });
+    const r = await emDia((ate) => chamar(async (p, armado) => {
+      p.stdin.write(acento.subarray(0, meio));
+      const hora = await armado;
+      if (hora === null) return;
+      await espera(200);
+      p.stdin.end(acento.subarray(meio));
+      ate(hora + OCIOSO_MS - FOLGA_MS);
+    }, { comSonda: true }));
     assert.equal(r.stdout, saida('ask', 'segredo em {R}/ção/.env exige confirmação humana'));
   });
 
   test('cena-2 guarda-sem-cpu-decide: SIGSTOP de 3 s e de 6 s com a entrada entregue e fechada ⇒ a decisão de sempre (5 rodadas de cada)', async () => {
-    const parar = (ms) => chamar(async (p, armado) => {
-      if (!(await armado)) return;
+    const parar = (ms) => emDia((ate) => chamar(async (p, armado) => {
+      const hora = await armado;
+      if (hora === null) return;
       p.kill('SIGSTOP');
+      ate(hora + OCIOSO_MS - FOLGA_MS); // parada depois do prazo já não é a cena
       p.stdin.end(envelope('Bash', { command: PSQL }));
       await espera(ms);
       p.kill('SIGCONT');
-    }, { comSonda: true, corte: 25000 });
+    }, { comSonda: true, corte: 25000 }));
     const [tres, seis] = await Promise.all([vezes(5, () => parar(3000)), vezes(5, () => parar(6000))]);
     for (const [ms, rs] of [[3000, tres], [6000, seis]]) for (const r of rs) {
       assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ASK_PSQL], `parada de ${ms} ms`);
@@ -150,76 +199,86 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
   });
 
   test('cena-2 guarda-sem-cpu-decide-na-volta: o laço volta com o prazo já vencido ⇒ atende antes o que chegou; se só veio a metade, espera o resto', async () => {
-    const env = { SONDA_BLOQUEIA: '3000' };
+    const BLOQUEIO_MS = 3000;
+    const opcoes = { comSonda: true, env: { SONDA_BLOQUEIA: String(BLOQUEIO_MS) } };
     const texto = envelope('Bash', { command: PSQL });
     const [fechada, pedacos] = await Promise.all([
-      vezes(3, () => chamar(async (p, armado) => { if (await armado) p.stdin.end(texto); }, { comSonda: true, env })),
-      vezes(3, () => chamar(async (p, armado) => { if (!(await armado)) return; p.stdin.write(texto.slice(0, 40)); await espera(4000); p.stdin.end(texto.slice(40)); }, { comSonda: true, env })),
+      vezes(3, () => emDia((ate) => chamar(async (p, armado) => {
+        const hora = await armado;
+        if (hora === null) return;
+        p.stdin.end(texto);
+        ate(hora + BLOQUEIO_MS - FOLGA_MS);
+      }, opcoes))),
+      vezes(3, () => emDia((ate) => chamar(async (p, armado) => {
+        const hora = await armado;
+        if (hora === null) return;
+        p.stdin.write(texto.slice(0, 40));
+        ate(hora + BLOQUEIO_MS - FOLGA_MS);
+        await espera(hora + BLOQUEIO_MS + 1000 - Date.now());
+        p.stdin.end(texto.slice(40));
+        ate(hora + BLOQUEIO_MS + OCIOSO_MS - FOLGA_MS); // o laço volta em `hora + BLOQUEIO_MS` ou depois, e a metade rearma o prazo
+      }, opcoes))),
     ]);
-    for (const r of fechada) {
-      assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ASK_PSQL], 'inteira e fechada');
-      assert.ok(r.ms >= 3000, 'o processo ficou sem CPU');
+    for (const [nome, rs] of [['inteira e fechada', fechada], ['metade e depois o resto', pedacos]]) for (const r of rs) {
+      assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ASK_PSQL], nome);
+      assert.ok(r.ms >= BLOQUEIO_MS, 'o processo ficou sem CPU');
     }
-    // 1 s entre a volta e o resto: abaixo do prazo, com folga; 1 rodada boa basta, porque o pai sem CPU também atrasa o resto
-    assert.ok(pedacos.some((r) => r.stdout === ASK_PSQL && r.status === 0), JSON.stringify(pedacos.map((r) => r.stdout)));
   });
 
-  test('cena-3 guarda-inteira-sem-fechar-decide: entrada inteira e o pai nunca fecha ⇒ a decisão de sempre em até 2,5 s', async () => {
+  test('cena-3 guarda-inteira-sem-fechar-decide: entrada inteira e o pai nunca fecha ⇒ a decisão de sempre 2 s depois do último dado, sem esperar o fechamento', async () => {
     const casos = [[{}, ASK_PSQL], [SPIKE, DENY_PSQL]];
     for (const [papel, esperado] of casos) {
-      const rs = await vezes(3, () => chamar(semFechar(envelope('Bash', { command: PSQL }, papel))));
+      const rs = await vezes(3, () => chamar(semFechar(envelope('Bash', { command: PSQL }, papel)), { comSonda: true }));
       for (const r of rs) assert.deepEqual([r.preso, r.status, r.stdout, r.stderr], [false, 0, esperado, '']);
-      const melhor = Math.min(...rs.map((r) => r.ms));
-      assert.ok(melhor >= OCIOSO_MS && melhor <= TETO_MS, `melhor de 3: ${melhor} ms`);
+      confereOPrazo(rs);
     }
   });
 
   for (const [cena, nome, corpo] of [[4, 'metade', () => envelope('Bash', { command: PSQL }).slice(0, 60)], [5, 'nada', () => '']]) {
-    test(`cena-${cena} guarda-metade-sem-fechar (${nome}): o pai nunca fecha ⇒ estouro em até 2,5 s, 1 linha de deny, rc 0`, async () => {
-      const rs = await vezes(3, () => chamar(semFechar(corpo())));
+    test(`cena-${cena} guarda-metade-sem-fechar (${nome}): o pai nunca fecha ⇒ estouro 2 s depois do último dado, 1 linha de deny, rc 0`, async () => {
+      const rs = await vezes(3, () => chamar(semFechar(corpo()), { comSonda: true }));
       for (const r of rs) {
         assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ESTOURO]);
         assert.equal(r.stderr, `gabarito-mestre: ${MOTIVO_ESTOURO}\n`);
       }
-      const melhor = Math.min(...rs.map((r) => r.ms));
-      assert.ok(melhor >= OCIOSO_MS && melhor <= TETO_MS, `melhor de 3: ${melhor} ms`);
+      confereOPrazo(rs);
     });
   }
 
   test('cena-6 guarda-em-pedacos-decide: 5 pedaços com 1,5 s entre eles, 6 s no total ⇒ decide; cada pedaço rearma o prazo', async () => {
     const texto = envelope('Bash', { command: PSQL });
     const n = Math.ceil(texto.length / 5);
-    for (let volta = 1; ; volta++) {
-      let maior = 0;
-      const r = await chamar(async (p) => {
-        let antes = Date.now();
-        for (let i = 0; i < 5; i++) {
-          if (i > 0) await espera(1500);
-          maior = Math.max(maior, Date.now() - antes);
-          antes = Date.now();
-          p.stdin.write(texto.slice(i * n, (i + 1) * n));
-        }
-        p.stdin.end();
-      });
-      // só o atraso registrado pelo próprio pai refaz a cena; decisão errada com os pedaços em dia cai na hora
-      if (maior > 1800 && volta < 4) continue;
-      assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ASK_PSQL], `maior intervalo ${maior} ms`);
-      assert.ok(r.ms >= 6000);
-      return;
-    }
+    const r = await emDia((ate) => chamar(async (p) => {
+      let antes = Date.now();
+      for (let i = 0; i < 5; i++) {
+        if (i > 0) await espera(1500);
+        p.stdin.write(texto.slice(i * n, (i + 1) * n));
+        ate(antes + OCIOSO_MS - FOLGA_MS);
+        antes = Date.now();
+      }
+      p.stdin.end();
+    }));
+    assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ASK_PSQL]);
+    assert.ok(r.ms >= 6000);
   });
 
-  test('cena-7 guarda-decisao-igual-em-bytes (600 KB, pai assíncrono): decide em menos de 1 s', async () => {
+  test('cena-7 guarda-decisao-igual-em-bytes (600 KB, pai assíncrono): decide ao fechar, menos de 1 s além de uma chamada pequena', async () => {
     const grande = envelope('Bash', { command: `${PSQL} ${'x'.repeat(600000)}` }, SPIKE);
+    const pequena = envelope('Bash', { command: PSQL }, SPIKE);
     const tempos = [];
+    const pisos = [];
+    const desdeOPrazo = [];
     for (let i = 0; i < 3; i++) {
-      const r = await chamar(inteira(grande));
+      pisos.push((await chamar(inteira(pequena), { comSonda: true })).ms);
+      const r = await chamar(inteira(grande), { comSonda: true });
       assert.equal(r.preso, false);
       assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
       assert.notEqual(r.stdout, ESTOURO);
       tempos.push(r.ms);
+      desdeOPrazo.push(r.desdeOPrazo);
     }
-    assert.ok(Math.min(...tempos) < 1000, `melhor de 3: ${tempos}`);
+    assert.ok(Math.min(...desdeOPrazo) < OCIOSO_MS, `decidiu ao fechar, sem esperar o prazo: ${desdeOPrazo}`);
+    assert.ok(Math.min(...tempos) - Math.min(...pisos) < 1000, `600 KB: ${tempos}; pequena: ${pisos}`);
   });
 
   test('cena-8 guarda-600-KB-pai-em-spawnSync: decide pelo conteúdo, a mesma saída do pai assíncrono', async () => {
@@ -233,20 +292,20 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
   test('cena-9 entrada vazia, cortada ou não JSON que FECHA: o aviso de sempre, sem decisão e sem esperar o prazo', async () => {
     const casos = [['', 'stdin vazio'], [envelope('Bash', { command: PSQL }).slice(0, 60), 'payload não é JSON'], ['isto não é JSON', 'payload não é JSON']];
     for (const [texto, motivo] of casos) {
-      const rs = await vezes(3, () => chamar(inteira(texto)));
+      const rs = await vezes(3, () => chamar(inteira(texto), { comSonda: true }));
       for (const r of rs) assert.deepEqual([r.preso, r.status, r.stdout, r.stderr], [false, 0, '', `gabarito-mestre: ${motivo} (guarda sem decisão, fail-open declarado)\n`]);
-      assert.ok(Math.min(...rs.map((r) => r.ms)) < OCIOSO_MS, 'não esperou o prazo');
+      assert.ok(Math.min(...rs.map((r) => r.desdeOPrazo)) < OCIOSO_MS, 'não esperou o prazo');
     }
     // entrada que dá erro ao ler (descritor aberto só para escrita)
     const tempos = [];
     for (let i = 0; i < 3; i++) {
       const fd = openSync(join(mkdtempSync(join(tmpdir(), 'gm-leitura-fd-')), 'w'), 'w');
-      const t0 = Date.now();
-      const r = spawnSync(process.execPath, [GUARDA], { cwd: repo, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15000 });
-      tempos.push(Date.now() - t0);
+      const r = spawnSync(process.execPath, [`--import=${sonda}`, GUARDA], { cwd: repo, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15000 });
+      const { ultimo, resto } = lerSonda(r.stderr);
+      tempos.push(Date.now() - ultimo);
       closeSync(fd);
       assert.deepEqual([r.status, r.stdout], [0, '']);
-      assert.match(r.stderr, /^gabarito-mestre: stdin ilegível \(EBADF.*\(guarda sem decisão, fail-open declarado\)\n$/);
+      assert.match(resto, /^gabarito-mestre: stdin ilegível \(EBADF.*\(guarda sem decisão, fail-open declarado\)\n$/);
     }
     assert.ok(Math.min(...tempos) < OCIOSO_MS, 'não esperou o prazo');
   });
