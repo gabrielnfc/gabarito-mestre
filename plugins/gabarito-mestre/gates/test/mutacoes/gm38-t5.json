@@ -198,5 +198,85 @@
     "para": "prazo = setTimeout(vencer, OCIOSO_MS * (partes.length || 1));",
     "teste": "node --test --test-name-pattern=cena-6 test/guarda-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R3e_dois_prazos_so_com_2_ou_mais_pedacos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "        const texto = lido();\n",
+    "para": "        if (partes.length > 1 && !entrada.jaVenceu) { entrada.jaVenceu = true; armar(); return; }\n        const texto = lido();\n",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R3f_presa_com_2_ou_mais_pedacos_sem_fechar",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      const antes = partes.length;\n",
+    "para": "      const antes = Math.min(partes.length, 1);\n",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5y_presa_so_com_3_ou_mais_pedacos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      const antes = partes.length;\n",
+    "para": "      const antes = Math.min(partes.length, 2);\n",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5z_decide_cedo_com_2_ou_mais_pedacos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      partes.push(d);\n      armar();",
+    "para": "      partes.push(d);\n      armar();\n      if (partes.length > 1 && ehJson(lido())) terminar(lido());",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5aa_cortada_em_pedacos_que_fecha_vira_estouro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "entrada.on('end', () => terminar(lido()));",
+    "para": "entrada.on('end', () => terminar(partes.length > 1 && !ehJson(lido()) ? null : lido()));",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ab_erro_depois_de_dado_decide_pelo_lido",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      recusar(e);",
+    "para": "      if (partes.length > 0) terminar(lido()); else recusar(e);",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ac_erro_depois_de_dado_cala_ate_o_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      clearTimeout(prazo);\n      recusar(e);",
+    "para": "      if (partes.length > 0) return;\n      clearTimeout(prazo);\n      recusar(e);",
+    "teste": "node --test --test-name-pattern=matriz test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ad_volta_do_laco_so_antes_do_1o_pedaco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "setImmediate(() => {",
+    "para": "(antes > 0 ? (f) => f() : setImmediate)(() => {",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5ae_dado_na_volta_so_vale_antes_do_1o_pedaco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (partes.length !== antes) return;",
+    "para": "if (partes.length !== antes && antes === 0) return;",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5af_volta_com_dado_arma_prazo_a_mais",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "if (partes.length !== antes) return;",
+    "para": "if (partes.length !== antes) return armar();",
+    "teste": "node --test --test-name-pattern=cena-2.guarda-sem-cpu-decide-na-volta test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
