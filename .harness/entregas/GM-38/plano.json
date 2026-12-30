@@ -334,6 +334,34 @@
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t10.json"
   },
   {
+   "id": "T11",
+   "titulo": "Limpeza automática sem espera nem falha",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+    "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+    "plugins/gabarito-mestre/mod/gabarito.mjs",
+    "plugins/gabarito-mestre/gates/test/pouso.test.ts",
+    "plugins/gabarito-mestre/mod/test/gabarito.test.ts",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t11.json",
+    "docs/aprendizados/gm38-medicoes/m12-auto-clear.md"
+   ],
+   "reqs": [
+    "REQ-POU-1"
+   ],
+   "descricao": "#241, pedido do dono em 30/12: a limpeza automática demora e nem sempre acontece; ele quer solução provada, não hipótese. Causas reproduzidas com o mod e o núcleo reais da 2.9.1 (.claude-tmp/gm39/auto-clear.md, 73 pousos, 13 sondas em .claude-tmp/gm39/sondas/; a mudança mínima de cada uma está em copias.py). C1: `sessao.pouso` com `via: 'dono'` (o `pousar` do CLI) entra na conta de tentativas de /clear e na espera de 60 s (src/pouso-pendente.ts:123-144); passa a não contar: nenhum /clear foi tentado. C3: task no teto que a Sombra decide: o mod sai calado (mod/gabarito.mjs:836); com o pouso já pedido, 0 agentes vivos e a conversa registrada, passa a pousar. A C3 não dispensa o REQ-POU-1: na conversa suja com mensagem do dono aberta, `aprender` segue antes do pouso. Fora daqui, na 2.9.3: C2 (entrega sem veredito, percent nulo), C4 (conversa suja com mensagem do dono aberta: pede emenda do texto do REQ-POU-1) e C5 (branch de outra entrega). O teste `reproduz-incidente` (mod/test/gabarito.test.ts) fixa a tentativa 2 e muda de asserção.",
+   "aceite": [
+    "issue-241-c1: pouso pelo CLI, contexto acima do limite, 0 agentes ⇒ o /clear sai no fim do turno, sem os 60 s; `pousar` repetido 3 vezes não gasta tentativa.",
+    "issue-241-c3: task no teto da Sombra e pouso já pedido ⇒ limpa; teto que é do dono ⇒ não limpa.",
+    "aprender-antes: conversa suja, mensagem do dono aberta e task no teto da Sombra, com o pouso já pedido ⇒ não limpa enquanto a pendência está aberta, mesmo com o `decidido` gravado; fechada a pendência ⇒ limpa.",
+    "protecoes-iguais: agente vivo, `task_em_voo` e pergunta aberta não limpam; /clear do mod que não limpa para em 3 tentativas, com o aviso de hoje; pouso do próprio mod igual, evento por evento.",
+    "sessao-real, antes de publicar e fora da suíte: C1 5 vezes na 2.9.1 e 5 com a mudança; C3 3 vezes; tempos do `sessao.pouso` ao `sessao.inicio` de origem clear em m12-auto-clear.md. Uma falha ⇒ aquela parte não é publicada. Não medida ⇒ dita assim.",
+    "`mod-test.sh` rc 0. Mutações em gm38-t11.json, no teste curto: T11a a via do CLI volta a contar; T11b C3 limpa com teto do dono; T11c C3 limpa com agente vivo; T11d C3 limpa a conversa suja com a mensagem do dono aberta."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/pouso.test.ts test/costura-mod-contexto.test.mjs && node scripts/build.mjs --check && cd .. && MOD_TEST_TIMEOUT=378 bash scripts/test/mod-test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t11.json"
+  },
+  {
    "id": "T9",
    "titulo": "Versão 2.9.2 e textos públicos",
    "deps": [
@@ -346,7 +374,8 @@
     "T6",
     "T7",
     "T8",
-    "T10"
+    "T10",
+    "T11"
    ],
    "arquivos": [
     "CHANGELOG.md",
