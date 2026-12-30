@@ -283,7 +283,7 @@ test('doctor-erro-de-carga-nao-vira-ausente', () => {
   mkdirSync(join(plug, 'scripts'), { recursive: true });
   mkdirSync(join(plug, 'lib'), { recursive: true });
   for (const f of ['harness-doctor.mjs', 'versionamento-check.mjs', 'db-template.mjs']) copyFileSync(join(orig, f), join(plug, 'scripts', f));
-  for (const f of ['cli', 'config', 'git', 'datas', 'config-claude']) copyFileSync(join(orig, '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
+  for (const f of ['cli', 'config', 'git', 'prazo-git', 'datas', 'config-claude']) copyFileSync(join(orig, '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
   writeFileSync(join(plug, 'scripts', 'aviso-update.mjs'), 'export const x = ;\n');
   const r = spawnSync(process.execPath, [join(plug, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: repo({ 'AGENTS.md': agents(0) }), encoding: 'utf8', timeout: 20000, env: { PATH: process.env.PATH } });
   assert.equal(r.status === 0 || r.status === 1, true, r.stderr);

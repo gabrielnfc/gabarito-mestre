@@ -13,28 +13,34 @@
  * Todo git deste módulo roda sem as variáveis que redirecionam o repositório (GIT_DIR e afins) e com GIT_OPTIONAL_LOCKS=0 (o `status` não regrava o índice).
  * Guardados no módulo: a lista (`cache`) e o `idPadrao` (`padroes`), por raiz; ambos só guardam leitura que o git fez. Falha do git na leitura do config de
  * origin/HEAD (`MOTIVO_ORIGIN_*_NAO_LID*` de `lerConfigOrigin`) não é guardada: `checkoutParaLer` sai 'sem_git' com o motivo no `aviso`; config ausente ou inválido vale o padrão e fica guardado.
- * Custo no pior caso, com o git travado: o prazo (5 s, `definirPrazoGit`) por chamada: 1 `worktree list` (mais a leitura do config de origin/HEAD, que não tem
- * prazo próprio), e em `dirDoPlano` 1 `log` e 1 `status` por plano.
+ * Custo no pior caso, com o git travado: o prazo (5 s, `definirPrazoGit` de lib/prazo-git.mjs) por chamada: 1 `worktree list` (mais as da leitura do config de
+ * origin/HEAD, com o mesmo prazo), e em `dirDoPlano` 1 `log` e 1 `status` por plano.
  */
 import { execFileSync } from 'node:child_process';
 import { existsSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import { lstatSync } from 'node:fs';
 import { join, resolve, sep } from 'node:path';
-import { lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from './config.mjs';
+import { esquecerConfigOrigin, lerConfigOrigin, MOTIVO_ORIGIN_REFS_NAO_LIDAS, MOTIVO_ORIGIN_CONFIG_NAO_LIDA } from './config.mjs';
 import { PADROES } from './git.mjs';
+import { comPrazoGit, PRAZO_GIT } from './prazo-git.mjs';
 import { idDaBranch } from '../dist/trilha.js';
 import { escolherPlanoJson } from '../dist/projeto.js';
 
 const GIT_ENV_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
-export const PRAZO_GIT_PADRAO_MS = 5000;
-let prazoMs = PRAZO_GIT_PADRAO_MS;
-/** Prazo, em ms, de cada chamada de git do módulo; sem argumento volta ao padrão (`PRAZO_GIT_PADRAO_MS`, 5 s). */
-export function definirPrazoGit(ms = PRAZO_GIT_PADRAO_MS) { prazoMs = ms; }
-/** `git <args>` em `cwd`: ambiente sem redirecionamento, sem lock opcional, com prazo; lança em erro, ausência ou estouro do prazo. */
+export { definirPrazoGit, PRAZO_GIT_PADRAO_MS } from './prazo-git.mjs';
+/**
+ * `git <args>` em `cwd`: ambiente sem redirecionamento, sem lock opcional, com prazo; lança em erro, ausência ou estouro do prazo.
+ * O estouro sai com o `code` `ETIMEDOUT`: é o que os avisos deste módulo mostram, e o que `causaDoGit` (loop-mutacoes.mjs) procura neles.
+ */
 function gitLimpo(cwd, args) {
   const env = { ...process.env, GIT_OPTIONAL_LOCKS: '0' };
   for (const k of GIT_ENV_REDIRECIONA) delete env[k];
-  return execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: prazoMs });
+  try {
+    return comPrazoGit((prazo) => execFileSync('git', args, { cwd, env, encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], ...prazo }));
+  } catch (e) {
+    if (e?.code === PRAZO_GIT) e.code = 'ETIMEDOUT';
+    throw e;
+  }
 }
 
 const real = (p) => { try { return realpathSync(p); } catch { return resolve(p); } };
@@ -82,8 +88,9 @@ function idPadraoCache(raiz) {
   return { ok: true, id };
 }
 
-/** Esquece a lista lida (de uma raiz, ou de todas) para a próxima pergunta reler o git. */
+/** Esquece a lista e o config de origin/HEAD lidos (de uma raiz, ou de todas) para a próxima pergunta reler o git. */
 export function esquecerWorktrees(raiz) {
+  esquecerConfigOrigin(raiz);
   if (raiz === undefined) { cache.clear(); padroes.clear(); } else { cache.delete(real(raiz)); padroes.delete(real(raiz)); }
 }
 

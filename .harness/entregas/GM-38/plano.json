@@ -1,0 +1,387 @@
+{
+ "entrega": "GM-38",
+ "spec": "docs/superpowers/specs/2026-12-15-gm26-regencia-design.md",
+ "tasks": [
+  {
+   "id": "T0a",
+   "titulo": "M9: hook vencido no claude real",
+   "deps": [],
+   "arquivos": [
+    "docs/aprendizados/gm38-medicoes/m9-hook-vencido.md"
+   ],
+   "reqs": [
+    "REQ-GRD-7"
+   ],
+   "descricao": "Spike, sem produto. Pergunta 1, a que decide o texto público: com o `claude` real (versão anotada), num repositório de brinquedo com um plugin de brinquedo cujo hook PreToolUse dorme mais que o `timeout` declarado, a chamada da ferramenta roda ou é barrada? 5 chamadas (Bash com `touch` de um arquivo-prova), com `claude -p` e modo de permissão que não pergunte. Pergunta 2, de taxa: a guarda real (dist/guarda.js da base), chamada pelo `claude` real com comando de 600 KB e a máquina com carga acima de 15, para na leitura? 200 chamadas, tempo de cada uma. Com 200, uma taxa de 2,5 % (a medida com o pai em spawnSync: 3 em 120 na GM-37 e 2 em 200 em 30/12, .claude-tmp/gm38/medir/guarda-leitura/medida.out) dá 0 parada em menos de 1 % das vezes; taxa abaixo de 1 % não se vê, e o arquivo diz isso. Nada do plugin real é alterado. A T5 não espera esta medição: a leitura nova vale nos dois resultados.",
+   "aceite": [
+    "m9-hook-vencido.md traz: versão do claude, o hook de brinquedo (texto), as 5 chamadas da pergunta 1 com o arquivo-prova criado ou não, e as 200 da pergunta 2 com a carga, as paradas e o tempo máximo.",
+    "Termina numa linha só: 'hook vencido: a chamada passa', 'hook vencido: a chamada é barrada' ou 'hook vencido: nao_medido'.",
+    "Critério de desistência: sem conseguir rodar o claude real com o plugin de brinquedo em 45 min ⇒ 'nao_medido', com o que impediu. A pergunta 2 sem as 200 chamadas ⇒ dita como não respondida, nunca como '0 paradas'.",
+    "Nenhum nome de projeto, pessoa ou caminho alheio no arquivo; nenhum processo vivo no fim."
+   ],
+   "teste_afetado": "node --input-type=module -e \"import test from 'node:test'; import assert from 'node:assert/strict'; import {readFileSync} from 'node:fs'; test('diz-o-resultado', () => { const t = readFileSync('docs/aprendizados/gm38-medicoes/m9-hook-vencido.md', 'utf8').trimEnd(); assert.match(t.split('\\\\n').at(-1), /^hook vencido: (a chamada passa|a chamada é barrada|nao_medido)$/); });\""
+  },
+  {
+   "id": "T1",
+   "titulo": "executar confere plano, código e raiz",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "plugins/gabarito-mestre/gates/test/executar-raiz.test.mjs",
+    "plugins/gabarito-mestre/gates/test/leitores-plano-checkout.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t1.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t9.json"
+   ],
+   "reqs": [
+    "REQ-ENT-3"
+   ],
+   "descricao": "Prioridade alta. Hoje o `executar` lê o plano e o `registro.md` só da raiz principal e roda o deploy com o que estiver nela. Regra nova: 3 perguntas, na ordem R ⇒ P ⇒ C (R antes: a saída de C manda fazer merge na raiz), feitas depois do `preparar`, do `conferirCheckout` e do `decisaoDe`, SÓ quando a decisão é `subir`, e ANTES de qualquer evento ou comando. (P) O plano é o que o `decidir` leria? Chama `dirDoPlano`: não conseguiu comparar (`sem_git`, `plano_ilegivel`) ⇒ recusa `plano_nao_conferido`, com a causa e \"repita\"; escolheu o plano de outro checkout e os bytes diferem dos da raiz ⇒ `plano_divergente`; escolheu o da raiz (mais novo, empate, 2+ checkouts) ⇒ segue, com o aviso em `aviso_plano`. (C) O código da raiz contém o da entrega? Principal carrega a entrega ⇒ sim. Senão, o HEAD de cada checkout secundário dela (`candidatos` de `checkoutParaLer`) tem de ser ancestral do HEAD da raiz; não é ⇒ `entrega_fora_da_raiz`, com o checkout e a saída em 1 comando (falta o merge: `git merge <branch>`, e com a raiz em HEAD solto ir antes à base, `git switch <base>`; entrou por squash, rebase ou cherry-pick, ou é experimento que não será mesclado: `git worktree remove <caminho>`); git que falha ou vence o prazo ⇒ `git_falhou`. Sem checkout da entrega, vale o de hoje. (R) A raiz está na branch de OUTRA entrega? Base conferida antes: branch igual à base passa, mesmo com forma de id; HEAD solto e branch sem id passam; branch com id de outra entrega (regra de `carregam`, lib/base-entrega.mjs:111) ⇒ `raiz_em_outra_entrega`, com a branch e `git switch <base>`. Pega também a cena que P e C não veem: a outra contém esta e traz código pela metade. A mensagem de `registro_nao_commitado`, com a entrega num secundário, manda trazer a branch à raiz. Receita do plano velho: no brief. `decidir` não muda; nenhum evento novo. D4 do dono, aberta: as 3 recusas de regra ficam atrás de 1 constante, com teste das 2 formas, que nasce em \"recusa\"; não ter comparado recusa nas duas.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T1\" do plano com 1 teste de mesmo número em executar-raiz.test.mjs, pelo script real e com deploy de mentira que grava um arquivo-prova: em toda recusa o arquivo-prova não existe e o diário não ganhou evento.",
+    "issue-deploy-plano-velho (receita A): T1 fechada e pendência fechada sob o plano velho, depois o checkout da entrega ganha uma task e commita ⇒ `executar` recusa `plano_divergente`; com a pendência aberta (A2) os dois recusam como hoje.",
+    "issue-deploy-sem-o-codigo: entrega num secundário, raiz em HEAD solto de outro commit, ou na base sem o merge ⇒ `entrega_fora_da_raiz`; a mensagem traz o checkout e o comando de cada saída.",
+    "issue-deploy-raiz-de-outra: A mesclada na base, raiz na branch da B (que contém a A e tem código pela metade), com e sem checkout da A ⇒ `executar --entrega A` recusa `raiz_em_outra_entrega`, com a branch e `git switch <base>`. Base de nome `RELEASE-2026` não é outra entrega: roda.",
+    "outras-formas-de-juntar: entrega juntada por squash, por rebase-merge ou por cherry-pick, com o checkout dela aberto, e um 2º checkout da mesma entrega que não será mesclado ⇒ `entrega_fora_da_raiz`; removido o checkout, a repetição roda (4 cenas).",
+    "so-quando-vai-subir: entrega já entregue (decisão `entregue`), com squash e checkout aberto, ou com a raiz na branch de outra ⇒ a resposta de hoje, sem recusa nova; decisão diferente de `subir` ⇒ `nao_subiu`, como hoje.",
+    "executar-contido-roda: raiz na branch da entrega; na base com o merge; em HEAD solto na ponta da base; em branch sem id; e raiz com o plano mais novo que o do secundário atrasado ⇒ roda, com a saída de hoje.",
+    "executar-nao-comparou-nao-roda: `worktree list` acima do prazo, config de origin não lido, ou `plano.json` do secundário ilegível ⇒ `plano_nao_conferido`; `merge-base` que não responde ⇒ `git_falhou`. Nada roda, e a mensagem diz que é para repetir.",
+    "executar-dois-checkouts: entrega em 2 secundários ⇒ o plano é o da raiz, com `aviso_plano`, e roda só se os DOIS estão contidos; 1 fora ⇒ `entrega_fora_da_raiz` citando qual.",
+    "forma-avisa (D4 \"não\"): com a constante em \"avisa\", as cenas das 3 recusas rodam o deploy com `aviso_raiz` dizendo o mesmo; as de não ter comparado seguem recusando.",
+    "registro-no-secundario-diz-o-que-fazer: `registro.md` só no secundário ⇒ `registro_nao_commitado` que cita o checkout e manda trazer a branch à raiz; com a entrega no principal a mensagem é a de hoje, byte a byte.",
+    "entrega-cli.test.mjs, saida-cli.test.mjs e skills-shell.test.mjs passam sem mudar asserção; em leitores-plano-checkout.test.mjs só mudam as cenas do `executar` com a entrega num secundário (2b e 2c), cada mudança citada no relatório.",
+    "Mutações em gm38-t1.json, no teste novo com --test-name-pattern: T1a `sem_git` segue lendo a raiz; T1b compara o plano por tamanho; T1c compara com o do secundário mesmo quando o `decidir` escolheria o da raiz; T1d `merge-base` que falha conta como contido.",
+    "Mais mutações, no mesmo arquivo: T1e com 2 checkouts confere só o 1º; T1f a conferência roda depois de gravar `producao.acesso`; T1g inverte ancestral e descendente; T1h mantém a mensagem antiga do registro no secundário.",
+    "E ainda: T1i a branch da PRÓPRIA entrega conta como de outra; T1j a base com forma de id conta como outra entrega; T1k as conferências rodam também com a decisão `entregue`; T1l a ordem invertida, C antes de R (cena 8: a mensagem não pode mandar `git merge` com a raiz na branch da B)."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/executar-raiz.test.mjs test/leitores-plano-checkout.test.mjs test/entrega-cli.test.mjs test/saida-cli.test.mjs test/skills-shell.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t1.json"
+  },
+  {
+   "id": "T2",
+   "titulo": "Freio de custo sem o vão do diário",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/loop.ts",
+    "plugins/gabarito-mestre/gates/dist/loop.js",
+    "plugins/gabarito-mestre/gates/test/loop-orcamento-liquido.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop.test.ts",
+    "docs/aprendizados/gm38-medicoes/m10-orcamento-liquido.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t2.json"
+   ],
+   "reqs": [
+    "REQ-SOM-2"
+   ],
+   "descricao": "Só o núcleo, puro. Hoje `tempoDaTask` (src/loop.ts:786) soma cada passada do início ao fim, com a noite dentro. Regra nova, uma só: de cada passada sai a parte coberta por vão maior que 60 min entre dois eventos seguidos do diário da própria entrega (qualquer tipo, na ordem de `ordenar`). Vale igual na task e nas integradas da mediana. Medido em 30/12 nos 109 tetos com mediana (.claude-tmp/gm38/medir/variantes-r2.out): o freio dispara 13 vezes hoje e 12 com a regra; mudam 3 decisões (GM-37 T9 e T10 no 1º teto deixam de estourar; GM-36 T3 passa a estourar, porque a mediana encolhe); nenhuma das 308 tasks com tempo fica com líquido 0. O que NÃO entra, com a medição: (a) espera declarada: é de uma task ou recurso (`dados.task`), e descontada só dela não muda nenhuma das 109 decisões; descontada de todas, como no estudo e no plano r1, apagava trabalho real (3 tasks da GM-37 com 42 a 122 min de agente ficavam em 0); (b) pausa (`loop.pausa` e `pausa.declarada`): somada ao vão não muda nenhuma decisão, e uma pausa que nunca é retomada no diário (GM-32) zera 3 tasks que trabalharam depois dela. Tokens e `FATOR_ORCAMENTO` não mudam. O que o freio FAZ quando dispara é da T3. ENSAIADO numa cópia com a regra posta em `tempoDaTask` (.claude-tmp/gm38/medir/ensaio-t2.out): caem 7 testes de loop.test.ts (5 `orcamento-*` e 2 `t36-*`), todos com passada longa sem evento no meio; ganham eventos intermediários na fixture, e a asserção não muda. Os outros 13 arquivos do freio passam (o arquivo tem 3.391 linhas e nunca é lido inteiro: o brief leva as linhas). A T2 copia para m10-orcamento-liquido.md a tabela das 7 variantes e os 12 tetos em que a regra freia, sem nome de projeto alheio.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T2\" do plano com 1 teste de mesmo número em loop-orcamento-liquido.test.ts, sobre `freioDaLiberacao` exportada, com eventos montados à mão.",
+    "liquido-noite-parada: passada de 561 min com um vão de 403 min dentro, limite 172 ⇒ sem freio (158 líquidos); a mesma passada com evento a cada 30 min ⇒ `orcamento_estourado`.",
+    "liquido-ainda-estoura: passada de 763 min com vão de 403 dentro, limite 337 ⇒ segue com freio (360 líquidos): o desconto não perdoa quem gastou.",
+    "liquido-vale-na-mediana: integradas com vão de 73 min dentro ⇒ a mediana encolhe e a task de 275 min contra limite líquido de 269 estoura, embora 348 contra 586 brutos passasse.",
+    "liquido-fronteira: vão de 60 min exatos não desconta; de 60 min e 1 ms desconta; vão que começa antes da passada desconta só a parte de dentro.",
+    "espera-e-pausa-nao-descontam: `espera.declarada` de 3 h de OUTRA task, `espera.declarada` da própria task e pausa (`loop.pausa` ou `pausa.declarada`, com ou sem retomada), todas com eventos a cada 30 min ⇒ o tempo é o bruto.",
+    "liquido-cenas-do-req: a cena da #87 (37,4 min contra 5,1; 29 arquivos contra 8) segue sem freio, e a da PBI-47 T4 (221 contra 24,7), com eventos a cada 30 min, segue com freio.",
+    "liquido-limite-declarado: passada de trabalho real sem nenhum evento da entrega por 61 min é descontada; o teste fixa o comportamento e o nome diz que é limite. loop.test.ts passa com mudança só de fixture; `mod-test.sh` com rc 0.",
+    "Mutações em gm38-t2.json, no teste novo com --test-name-pattern: T2a não desconta o vão; T2b desconta só na task, não na mediana; T2c troca > por >= nos 60 min; T2d desconta o vão inteiro e não só a parte dentro da passada; T2e desconta a espera declarada."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-orcamento-liquido.test.ts test/loop.test.ts test/total-reprovacoes.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t2.json"
+  },
+  {
+   "id": "T3",
+   "titulo": "Replanejar e teto de vida no núcleo",
+   "deps": [
+    "T2",
+    "T6"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/loop.ts",
+    "plugins/gabarito-mestre/gates/dist/loop.js",
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "plugins/gabarito-mestre/gates/test/loop-teto-de-vida.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop.test.ts",
+    "plugins/gabarito-mestre/gates/test/depende.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+    "plugins/gabarito-mestre/gates/test/recusa-emenda-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-gm36.test.mjs",
+    "plugins/gabarito-mestre/gates/test/total-reprovacoes.test.mjs",
+    "plugins/gabarito-mestre/gates/test/stop-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t3.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t4.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm34-t2.json"
+   ],
+   "reqs": [
+    "REQ-TET-4",
+    "REQ-TET-1",
+    "REQ-SOM-2"
+   ],
+   "descricao": "D1 aprovada pelo dono em 30/12. A regra única, em `freioDaLiberacao` e `sombraDecideOTeto` (src/loop.ts:888 e :945), que `proxima`, lote do dono, painel, fila, Stop e mod já leem; depende.ts, fila.ts, painel.ts e pouso.ts só chamam a regra e não mudam (se a Sombra da task mostrar que um decide por conta própria, é emenda de escopo antes do código). Medido: o dono liberou 32 de 32 tetos que recebeu, com 44,8 h de task parada; nenhuma task passou de 4 tetos em 117. Regra nova, na ordem da tabela \"Cenas da T3\": (1) 5º teto da vida da task (`TETOS_DE_VIDA = 5`) ⇒ dono, freio novo `teto_de_vida`, com reprovações, tetos e abordagens em 1 linha; (2) Sombra falhou 2 vezes, `fora_da_regra` e recusa sem saída ⇒ dono, como hoje; (3) 3º ou 4º teto, OU orçamento líquido estourado (T2), OU 2 abordagens novas sem convergir ⇒ a Sombra decide em modo `replanejar` (a regra devolve `modo`), e `orcamento_estourado` e `abordagens_esgotadas` deixam de ser freio; (4) o resto ⇒ Sombra, como hoje. Flag desligada ⇒ tudo com o dono, como hoje. \"Teto da vida\" conta as entradas da task em `no_teto` no diário inteiro; liberação, retomada e volta de fora não zeram. Nenhum evento novo nem valor novo em campo de evento. ENSAIADO numa cópia (trocar só a lista de motivos e desligar os 2 freios): caem 29 testes em 8 arquivos, listados em .claude-tmp/gm38/medir/ensaio-t3.out; é o escopo. 2 são de skills-shell.test.mjs e prendem a lista de motivos a 3 lugares: SKILL.md:29 (`lerSkill`, medido pelo revisor), fila-e-vaga.md:43 e 2 comentários do loop.mjs (:32-33, :2144-2145). Essas linhas mudam AQUI, e só elas; na do SKILL.md sai também o \"sem limite numérico\". O teste do mod não fixa o freio e fica fora. Mutações antigas com `de` em linha mexida são reancoradas; se a regra que matavam acabou, saem, com o motivo no relatório.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T3\" do plano com 1 teste de mesmo número em loop-teto-de-vida.test.ts, sobre `freioDaLiberacao` e `sombraDecideOTeto` exportadas.",
+    "issue-132-orcamento-por-noite: teto com 561 min brutos contra limite de 172, vão de 403 min dentro, flag ligada ⇒ `sombraDecideOTeto` verdadeiro e modo normal; hoje ia ao dono.",
+    "replanejar-no-terceiro-teto: 3º e 4º teto da vida ⇒ Sombra decide, `modo: \"replanejar\"`; 1º e 2º sem outro sinal ⇒ modo normal.",
+    "replanejar-por-orcamento-e-por-abordagens: orçamento líquido estourado no 1º teto, e 2 liberações com abordagem nova que voltaram ao teto ⇒ Sombra decide em modo `replanejar`; nenhum dos dois vai ao dono.",
+    "teto-de-vida-vai-ao-dono: 5º teto ⇒ `sombraDecideOTeto` falso, freio `teto_de_vida`, resumo com reprovações, tetos e abordagens; liberado pelo dono, o 6º volta ao dono.",
+    "dono-como-hoje: flag desligada ⇒ todo teto com o dono; `sombra_falhou`, `fora_da_regra` e `sombra_recusou` sem saída ⇒ dono, com o mesmo resumo de hoje, byte a byte.",
+    "costura (P9): `proxima`, lote do dono e painel, pelos scripts reais num repositório temporário, dão a MESMA resposta à cena do 3º teto e à do 5º (1 teste em loop-cli-4.test.mjs que atravessa as 3 leituras).",
+    "Cada teste da lista do ensaio passa com a asserção nova, citado no relatório; a suíte `gates` inteira roda 1 vez, com a máquina quieta, e `mod-test.sh` dá rc 0, antes do commit.",
+    "Mutações em gm38-t3.json, no teste novo com --test-name-pattern: T3a teto de vida em 6; T3b conta o teto só do ciclo atual; T3c orçamento estourado volta a ser freio do dono; T3d o 3º teto sai em modo normal.",
+    "Mais mutações, no mesmo arquivo: T3e flag desligada entrega à Sombra; T3f liberação do dono zera a conta da vida; T3g `sombra_falhou` passa a replanejar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/loop-teto-de-vida.test.ts test/loop-orcamento-liquido.test.ts test/loop.test.ts test/depende.test.ts test/loop-cli-4.test.mjs test/recusa-emenda-cli.test.mjs test/fumaca-gm36.test.mjs test/total-reprovacoes.test.mjs test/stop-loop.test.mjs test/skills-shell.test.mjs test/fila.test.ts test/costura-camadas.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t3.json"
+  },
+  {
+   "id": "T4",
+   "titulo": "Replanejar na borda: Sombra e liberar",
+   "deps": [
+    "T3"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/sombra.mjs",
+    "plugins/gabarito-mestre/gates/test/replanejar-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/sombra-cli.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-cli-4.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/agents/gabarito-sombra.md",
+    "plugins/gabarito-mestre/skills/gabarito-loop/fila-e-vaga.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t4.json"
+   ],
+   "reqs": [
+    "REQ-TET-4"
+   ],
+   "descricao": "A ação `replanejar` da #135, só com o que funciona sem o dono. `dividir` a task NÃO entra: depende de mudar o `plano.json` por comando (REQ-PLN-1, 2.9.3), e editar o plano à mão volta a perguntar ao dono. (1) `proxima`: a oferta `liberacao` (scripts/loop.mjs:2144-2160) ganha `modo` (\"normal\" ou \"replanejar\"), o motivo e, no replanejar, o total, o nº do teto, as abordagens já gravadas e `exigeAbordagem: true` (hoje ele sai falso no 1º teto ou com progresso, :2160), para o comando sugerido já vir com `--abordagem-nova` (:2405); some a recusa `oferecer: false` por `orcamento_estourado` e por `abordagens_esgotadas`. (2) `sombra.mjs perguntar`, no modo replanejar: o brief leva os achados BLOCKER e MAJOR de TODOS os ciclos da task que ainda têm review legível (os ausentes são ditos), o total, as abordagens tentadas e as 3 respostas possíveis: liberar com abordagem nova (o que muda, em 1 linha); recusar pedindo emenda do aceite; recusar e adiar, com fonte. O brief diz: BLOCKER de segurança ou de perda de dado não se resolve afrouxando o aceite; e se a saída certa é dividir a task, a resposta é recusar dizendo isso, e a task vai ao dono (limite até a 2.9.3). O texto fixo da pergunta é outro, então o hash é outro. (3) `liberar --origem sombra` no modo replanejar (scripts/loop.mjs:3647-3690): exige `--abordagem-nova` mesmo com progresso medido; sem ela recusa `replanejar_sem_abordagem` e nada grava. Grava o `task.reaberta` de hoje, com o `abordagem_nova` de hoje: nenhum campo novo. (4) Recusa da Sombra: nada novo; a task fica em `no_teto`, sem despacho, e o `proxima` traz 1 vez por teto o comando de propor a emenda, como já faz (REQ-TET-1). (5) agents/gabarito-sombra.md e fila-e-vaga.md dizem o modo. Limite: os reviews somem com a worktree fechada; \"todos os achados\" é \"todos os que ainda existem\". Fora: trocar o modelo, a marca `tardio`. loop.mjs nunca é lido inteiro.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T4\" do plano com 1 teste de mesmo número em replanejar-cli.test.mjs, pelos scripts reais.",
+    "issue-135-replanejar: 3º teto com 6 reprovações ⇒ `proxima` oferece `liberacao` com `modo: \"replanejar\"`, total 6, teto 3 e `exigeAbordagem: true`, e o comando sugerido traz `--abordagem-nova`; o brief do `sombra.mjs perguntar` traz os achados dos 3 ciclos e as 3 respostas.",
+    "comando-sugerido-nao-e-recusado: no replanejar, com progresso medido, o comando de liberar que o `proxima` dá, preenchido o texto, é aceito pelo `liberar` (o que o CLI sugere o CLI aceita).",
+    "issue-132-sem-o-dono: teto com orçamento bruto estourado só pela noite parada ⇒ `proxima` oferece a pergunta à Sombra (modo normal) e o lote do dono vem vazio; hoje vinha `oferecer: false` com `orcamento_estourado`.",
+    "replanejar-exige-abordagem: `liberar --origem sombra` sem `--abordagem-nova`, com progresso medido ⇒ `replanejar_sem_abordagem`, nada gravado; com ela ⇒ `task.reaberta` de origem `sombra` com o texto, e a task volta a `pendente`.",
+    "replanejar-recusa-segura-a-task: decisão `libera: false` ⇒ a task segue em `no_teto`, o `proxima` não a despacha e traz 1 vez o comando de `emenda propor`; aprovada a emenda, a Sombra é perguntada de novo.",
+    "replanejar-hash-proprio: a decisão `libera: true` dada no modo normal, com o mesmo teto passando a replanejar, não é aceita pelo `liberar`.",
+    "replanejar-review-ausente: com o review de 1 dos ciclos apagado, o brief diz qual falta e traz os outros; nunca texto de outra task.",
+    "quinto-teto-no-lote-do-dono: no 5º teto o `proxima` não oferece a pergunta (`oferecer: false`, motivo `teto_de_vida`), e o lote do dono traz a task com o histórico em 1 linha, o resumo do freio que a T3 monta.",
+    "sombra-cli.test.mjs e skills-shell.test.mjs passam; asserção que muda é citada no relatório. `mod-test.sh` com rc 0.",
+    "Mutações em gm38-t4.json, no teste novo com --test-name-pattern: T4a o modo não chega à oferta; T4b o brief leva só o último ciclo; T4c o `liberar` dispensa a abordagem no replanejar com progresso; T4d a pergunta do replanejar usa o texto fixo do modo normal; T4e o 5º teto oferece a pergunta."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/replanejar-cli.test.mjs test/sombra-cli.test.mjs test/loop-cli-4.test.mjs test/skills-shell.test.mjs test/liberar-teto.test.mjs test/recusa-emenda-cli.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t4.json"
+  },
+  {
+   "id": "T5",
+   "titulo": "Guarda lê a entrada sem ficar presa",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/guarda.ts",
+    "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "plugins/gabarito-mestre/gates/test/guarda-leitura.test.mjs",
+    "plugins/gabarito-mestre/gates/test/guarda-comandos.test.mjs",
+    "docs/aprendizados/gm38-medicoes/m11-leitura-da-guarda.md",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t5.json"
+   ],
+   "reqs": [
+    "REQ-GRD-7"
+   ],
+   "descricao": "Prioridade alta no backlog (l.609). A guarda lê a entrada com `readFileSync(0)` (src/guarda.ts:1767). Medido em 30/12 com carga 23 a 29 (.claude-tmp/gm38/medir/guarda-leitura/medida.out, leitores de protótipo com 600 KB): essa leitura, com o pai em spawnSync, ficou presa 2 vezes em 200; a leitura por eventos de `process.stdin`, 0 em 200 com o pai em spawnSync e 0 em 200 com o pai assíncrono, máximo 70 ms. Mudança: `principal()` lê por eventos. NÃO há relógio desde a partida (o plano r1 tinha, e negava entrada já entregue quando o processo ficava sem CPU). O prazo conta tempo SEM DADO NOVO: `OCIOSO_MS = 2000`, rearmado a cada pedaço; ao vencer, a guarda não decide na hora: espera uma volta do laço de eventos (o que chegou enquanto o processo estava sem CPU é atendido nela) e então (a) chegou dado ⇒ rearma; (b) o que já leu é JSON completo ⇒ decide como se a entrada tivesse fechado; (c) senão, o estouro. Medido no protótipo: processo parado 0,5 a 6 s com a entrada entregue ⇒ 50 de 50 decididas; entrada inteira sem fechar ⇒ decide em 2 s; metade ou nada, sem fechar ⇒ estouro em 2 s. No estouro: com a D3 do dono (ainda aberta), 1 linha de `deny` com o motivo e o pedido de repetir, rc 0, sem tocar o diário; sem a D3, aviso e saída sem decisão, como nas outras falhas de leitura (as duas formas ficam atrás de 1 constante, com teste das duas; ela nasce em \"nega\", a recomendada e mais segura, e um \"não\" do dono troca 1 linha, por emenda). Entrada vazia que fecha, cortada que fecha ou que não é JSON seguem como hoje (src/guarda.ts:413). Em guarda-comandos.test.mjs só muda a forma de chamar a guarda nos 2 testes de 600 KB. A T5 copia a medição para m11-leitura-da-guarda.md e a repete com o dist real. Fora daqui: os outros 11 scripts que leem a entrada igual.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T5\" do plano com 1 teste de mesmo número em guarda-leitura.test.mjs, pelo dist/guarda.js real como processo filho.",
+    "guarda-sem-cpu-decide: payload inteiro escrito e fechado, processo parado por SIGSTOP 3 s e 6 s e solto ⇒ a decisão de sempre, nunca o estouro (5 rodadas de cada).",
+    "guarda-inteira-sem-fechar-decide: payload inteiro e o pai nunca fecha a entrada ⇒ em até 2,5 s a decisão de sempre (prova determinística da leitura por eventos: com `readFileSync(0)` o processo não volta).",
+    "guarda-metade-sem-fechar: metade do payload, ou nada, e o pai nunca fecha ⇒ em até 2,5 s o estouro, rc 0, nenhum arquivo do diário muda; com a constante da D3 em \"nega\" sai 1 linha de `deny`, e em \"avisa\" sai o aviso sem decisão.",
+    "guarda-decisao-igual-em-bytes: 6 entradas do corpus (allow, ask, deny, pausa, segredo, UserPromptSubmit) dão a mesma saída e o mesmo rc que o dist da base, byte a byte; comando de 600 KB com pai assíncrono decide em menos de 1 s.",
+    "m11-leitura-da-guarda.md traz, com o dist real e carga acima de 15 dita no arquivo: 200 rodadas com o pai em spawnSync e 200 com o pai assíncrono, paradas e tempo máximo de cada; nenhuma rodada negada por estouro. É medição do relatório, não teste da suíte.",
+    "bench-guarda.test.mjs passa sem mudar o teto de tempo; guarda-comandos.test.mjs passa com mudança só na forma de chamar os 2 testes.",
+    "Mutações em gm38-t5.json, no teste novo com --test-name-pattern: T5a volta ao `readFileSync(0)`; T5b o prazo passa a contar da partida; T5c ao vencer decide sem esperar a volta do laço; T5d JSON completo sem fim vira estouro; T5e no estouro grava evento no diário."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/guarda-leitura.test.mjs test/guarda-comandos.test.mjs test/bench-guarda.test.mjs test/guarda-adaptador.test.mjs test/robustez-guarda.test.ts ../hooks/test/prompt-dono.test.mjs ../hooks/test/guarda-corpus-e2e.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t5.json"
+  },
+  {
+   "id": "T6",
+   "titulo": "Git com prazo e config lido 1 vez",
+   "deps": [
+    "T7"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
+    "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+    "plugins/gabarito-mestre/gates/lib/git.mjs",
+    "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "plugins/gabarito-mestre/gates/test/config-prazo.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-base-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t6.json",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t7.json",
+    "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-camada-guarda.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-aviso-update.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t2.json"
+   ],
+   "reqs": [
+    "REQ-GIT-1"
+   ],
+   "descricao": "Só o mecanismo; nenhum hook liga o orçamento aqui (T8 e T10). Medido por leitura de todas as chamadas (.claude-tmp/gm38/medir/git-dos-hooks.out) e pela matriz do revisor (1 subcomando parado por vez): os hooks do dono ficam presos em `rev-parse --git-common-dir`, `--show-toplevel` e `--abbrev-ref`, que vêm do `git` do loop.mjs (:188, :210, sem prazo; `raizPrincipal`, `checkoutDaSessao`), de lib/git.mjs (:13, sem prazo) e de `gitSeguro` (lib/config.mjs:50, `for-each-ref`, `show`, `ls-tree`). Mudança: (1) módulo novo lib/prazo-git.mjs com o prazo por chamada (o `definirPrazoGit` de hoje passa a morar ali; base-entrega.mjs o reexporta) e um orçamento do processo, `definirOrcamentoGit(totalMs)`: cada git recebe o menor entre o prazo por chamada e o que resta; esgotado ⇒ a chamada não abre processo e falha como prazo vencido, com erro que quem chama distingue de \"git respondeu que não\" (`e.code === \"PRAZO_GIT\"`); (2) `gitSeguro` usa prazo e orçamento, e o vencimento cai nos motivos que já existem (`MOTIVO_ORIGIN_REFS_NAO_LIDAS`, `MOTIVO_ORIGIN_CONFIG_NAO_LIDA`), nunca em \"ausente\"; (3) o `git` do loop.mjs e o de lib/git.mjs usam SÓ o orçamento: sem orçamento definido ficam sem prazo, como hoje (o CLI roda rebase e merge longos; nada muda para ele); (4) o config cru de `origin/HEAD` fica guardado por processo e raiz, só leitura bem-sucedida, e `esquecerWorktrees` o esquece. Sem orçamento, a única mudança é o prazo padrão de 5 s em `gitSeguro`: ENSAIADO numa cópia com a suíte `gates` inteira (.claude-tmp/gm38/medir/ensaio-t6.out): caem 13 testes `hooks-do-dono-no-prazo` de loop-base-entrega.test.mjs, que prendem `origin:null` (config sem prazo) e 2 leituras de origin; mudam de asserção aqui. No loop.mjs muda só a função `git` e as 2 chamadas diretas; T3 e T4 editam o mesmo arquivo depois. T7v e T7v29 de gm36-t7.json, órfãs, são reancoradas.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T6\" do plano com 1 teste de mesmo número em config-prazo.test.mjs, com um `git` falso no PATH que demora no subcomando escolhido pela cena e conta as chamadas.",
+    "config-lido-uma-vez: `lerConfigOrigin`, `idPadraoDe` e `lerBaseDaEntrega` em seguida, no mesmo processo e raiz ⇒ 1 `for-each-ref` e 1 `show` no total; leitura que falhou não fica guardada e a seguinte tenta de novo.",
+    "config-git-parado-diz-o-motivo: `for-each-ref` que não responde ⇒ volta em até o prazo, com `MOTIVO_ORIGIN_REFS_NAO_LIDAS`; `show` que não responde ⇒ `MOTIVO_ORIGIN_CONFIG_NAO_LIDA`; nunca \"sem refs\" nem \"arquivo ausente\".",
+    "orcamento-do-processo: orçamento de 3 s e 4 chamadas de 1,2 s ⇒ a 3ª é cortada no que resta e a 4ª não abre processo, as duas com `PRAZO_GIT`; vale para `gitSeguro`, para o `git` do loop.mjs e para o de lib/git.mjs (1 teste por caminho, pela função exportada).",
+    "sem-orcamento-igual: sem orçamento, o `git` do loop.mjs e o de lib/git.mjs esperam um git de 7 s até o fim, como hoje; `gitSeguro` é cortado em 5 s. Com o git bom, cada função devolve o valor de hoje em 6 formas de config.",
+    "prazo-reexportado-igual: `definirPrazoGit` importado de base-entrega.mjs segue valendo para `worktree list` e passa a valer para o config; os testes de leitores passam sem mudar asserção. A suíte `gates` inteira roda 1 vez com a máquina quieta.",
+    "Mutações em gm38-t6.json, no teste novo com --test-name-pattern: T6a `gitSeguro` sem prazo; T6b guarda também a leitura que falhou; T6c prazo vencido vira \"ausente\"; T6d o orçamento não desconta o tempo gasto.",
+    "Mais mutações, no mesmo arquivo: T6e orçamento esgotado abre processo sem limite; T6f `esquecerWorktrees` não esquece o config; T6g o `git` do loop.mjs ganha prazo de 5 s sem orçamento; T6h o erro de prazo sai sem o código `PRAZO_GIT`.",
+    "so-guarda-com-orcamento: o config de origin só fica guardado, e só é usado, com orçamento definido; sem orçamento, 2 leituras seguidas do mesmo processo veem a mudança (o painel roda dentro do mod, processo longo).",
+    "escopo-por-descoberta: nos 4 testes de fora muda só a lista fixa de lib/ copiada (entra 'prazo-git'), sem mudar asserção; em gm37-t2.json, T2s, T2t e T2ar são reancoradas e morrem; em loop.mjs, também o comentário de `custoDeOrigin`."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/config-prazo.test.mjs test/base-entrega.test.mjs test/leitores-plano-checkout.test.mjs test/leitores-sessao-checkout.test.mjs test/loop-base-entrega.test.mjs test/loop-cli.test.mjs test/skills-shell.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t6.json"
+  },
+  {
+   "id": "T7",
+   "titulo": "Correção recebe as lições (#226)",
+   "deps": [],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "plugins/gabarito-mestre/gates/dist/aprendizado.js",
+    "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+    "plugins/gabarito-mestre/gates/test/aprendizado.test.ts",
+    "plugins/gabarito-mestre/gates/test/loop-cli-3.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-aprendizado.test.mjs",
+    "plugins/gabarito-mestre/gates/test/fumaca-e5.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t7.json"
+   ],
+   "reqs": [
+    "REQ-APR-6"
+   ],
+   "descricao": "#226, defeito que afeta este próprio loop: a task em correção é despachada com zero lições, porque o item de despacho filtra por `brief:<papel>` (scripts/loop.mjs:2515, `paraDestino(extra.vigentes, \"brief:correcao\")`) e a skill só ensina a gravar `brief:implementador`. Mudança no núcleo, sem tocar o loop.mjs: `paraDestino` (src/aprendizado.ts:132), para o destino `brief:correcao`, devolve as de `brief:correcao` e as de `brief:implementador`, sem repetir, na ordem de hoje; os outros destinos não mudam. Vale para os diários já gravados, sem regravar evento. O doctor (scripts/harness-doctor.mjs) ganha 1 aviso: papel de `PAPEIS` com zero regras vigentes enquanto outro papel tem regras. ENSAIADO numa cópia com a mudança de 1 linha (.claude-tmp/gm38/medir/ensaio-t7.out): caem `item-correcao-so-brief-correcao` (loop-cli-3.test.mjs:1425), `aprendizados-m-nunca-sai` (loop-aprendizado.test.mjs:642) e `fumaca-aprende-e-volta` (fumaca-e5.test.mjs:26); os 3 fixam a regra antiga e mudam de asserção. `brief:revisor` segue fora da correção. Fora daqui, na #227: teto de tamanho do brief, relevância, causa como chave e reincidência.",
+   "aceite": [
+    "issue-226: aprendizados D só com `brief:implementador`, task reprovada ⇒ o item de correção do `proxima` real traz essas regras; `loop.mjs aprendizados --para brief:correcao` também.",
+    "correcao-sem-repetir: regra gravada com os dois destinos entra 1 vez; `brief:revisor` não entra na correção; `brief:implementador` e `instantaneo` devolvem o mesmo de hoje, byte a byte.",
+    "doctor-avisa-papel-vazio: `brief:revisor` com zero regras e `brief:implementador` com 2 ⇒ 1 aviso com o nome do papel; todos com zero, ou todos com regra ⇒ nenhum aviso. O nível de adoção medido não muda.",
+    "diario-antigo-vale: diário gravado pela 2.9.1, sem nenhum evento novo ⇒ a correção recebe as lições.",
+    "Mutações em gm38-t7.json, em aprendizado.test.ts e harness-doctor-loop.test.mjs com --test-name-pattern: T7a a correção volta a ler só `brief:correcao`; T7b a correção passa a levar também `brief:revisor`; T7c regra com os dois destinos entra 2 vezes; T7d o doctor avisa com todos os papéis vazios."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/aprendizado.test.ts test/loop-cli-3.test.mjs test/loop-aprendizado.test.mjs test/fumaca-e5.test.mjs test/harness-doctor-loop.test.mjs test/skills-shell.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t7.json"
+  },
+  {
+   "id": "T8",
+   "titulo": "Stop, responder e aprovar no prazo",
+   "deps": [
+    "T6"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/stop-loop.mjs",
+    "plugins/gabarito-mestre/gates/scripts/responder.mjs",
+    "plugins/gabarito-mestre/gates/scripts/aprovar-spec.mjs",
+    "plugins/gabarito-mestre/gates/test/hooks-git-parado.test.mjs",
+    "plugins/gabarito-mestre/gates/test/loop-base-entrega.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t8.json"
+   ],
+   "reqs": [
+    "REQ-GIT-1"
+   ],
+   "descricao": "Liga o orçamento da T6 em 3 hooks. (1) Na 1ª linha do `main`: Stop 4 s (hook de 5 s); `/responder` e `/aprovar` 8 s (hooks de 10 s). (2) O Stop já tem prazo de 2 s em cada git dele (stop-loop.mjs:96, :450, :819) e fica mudo porque a soma com o config sem prazo passa de 5 s: com o orçamento a soma cabe. (3) O `git` próprio do `/responder` (responder.mjs:134, sem prazo) passa pelo orçamento. (4) Estouro não é \"git respondeu que não\": em responder.mjs:245 a falha do `--abbrev-ref` é engolida e o comando segue sem branch, procurando nas outras entregas; com o código `PRAZO_GIT` da T6 o estouro ali, e em todo ponto que hoje trata falha de git como ausência, recusa com a causa e nada grava. HEAD solto de verdade segue como hoje. (5) Estourou numa leitura sem a qual o hook não sabe responder ⇒ o Stop diz a causa em `systemMessage`, sem bloquear (como `stop-git-parado-diz-a-causa`); `/responder` e `/aprovar` recusam com \"o git não respondeu em N s: repita\". (6) A task muda tempo e mensagem, NUNCA o que o comando decide: a procura do checkout da entrega (`worktree list` e as datas) lenta segue valendo a raiz, com o aviso de hoje, e `/responder` e `/aprovar` seguem gravando pelo plano da raiz (loop-base-entrega.test.mjs:608-660, mantido); o Stop com só o `worktree list` parado segue respondendo o `block` normal, sem aviso novo (não o chama nesse caminho: 369 ms, medido pelo revisor; `stop-git-falhou-na-pasta`, leitores-caminho-entrega.test.mjs:640, mantido). A conta que cabe, medida pelo revisor: o `/responder` que recusa, a 0,8 s por git, faz 12 chamadas em 10,1 s; 4 são releitura do config; com a leitura única da T6 são 8, cerca de 7 s. stop-loop.mjs tem 1.382 linhas: o brief leva as linhas. O Stop que grava `sem_progresso` com o integrar vivo NÃO é daqui (2.9.3).",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T8\" do plano com 1 teste em hooks-git-parado.test.mjs: o hook real como processo filho, com a entrada real, e um `git` falso no PATH que para só no subcomando da cena.",
+    "matriz-stop: tudo parado, só `--git-common-dir`, só `symbolic-ref`, só `for-each-ref`, só `show` (5 cenas) ⇒ o Stop sai em até 4,5 s, rc 0, com `systemMessage` que diz a causa.",
+    "lista-parada-igual: só `worktree list` parado ⇒ o Stop dá o `block` de hoje, sem aviso novo; `/responder` e `/aprovar` gravam pelo plano da raiz, com o aviso de hoje, em até 9 s.",
+    "matriz-responder e matriz-aprovar: tudo parado, só `--git-common-dir`, só `--show-toplevel`, só `--abbrev-ref`, só `for-each-ref`, só `show` (6 cenas cada) ⇒ resposta em até 9 s, com a causa, e nenhum evento gravado.",
+    "responder-git-lento-cabe: 0,8 s em todo git e config em origin, o `/responder` que recusa termina em até 9 s com a recusa de hoje, e o `git` falso conta no máximo 8 chamadas.",
+    "responder-estouro-nao-e-head-solto: `--abbrev-ref` parado ⇒ recusa com a causa, sem procurar em outras entregas e sem gravar; HEAD solto de verdade ⇒ a resposta de hoje.",
+    "git-bom-igual: com o git bom, 6 cenas já existentes de cada hook dão a resposta de hoje, byte a byte; stop-loop.test.mjs, stop-fila.test.mjs, loop-dono.test.mjs e leitores-sessao-checkout.test.mjs passam sem mudar asserção.",
+    "Mutações em gm38-t8.json, no teste novo com --test-name-pattern: T8a o Stop sem orçamento; T8b orçamento do Stop em 8 s; T8c o `git` do `/responder` fora do orçamento; T8d o estouro do `--abbrev-ref` segue como sem branch; T8e o `/aprovar` grava depois do estouro do `for-each-ref`.",
+    "Mais uma mutação: T8f com a lista parada o `/responder` passa a recusar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/hooks-git-parado.test.mjs test/loop-base-entrega.test.mjs test/leitores-caminho-entrega.test.mjs test/stop-loop.test.mjs test/stop-fila.test.mjs test/loop-dono.test.mjs test/leitores-sessao-checkout.test.mjs test/skills-shell.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t8.json"
+  },
+  {
+   "id": "T10",
+   "titulo": "Comandos do dono no prazo e encerrar",
+   "deps": [
+    "T6"
+   ],
+   "arquivos": [
+    "plugins/gabarito-mestre/gates/scripts/comando-dono.mjs",
+    "plugins/gabarito-mestre/gates/scripts/liberar-teto.mjs",
+    "plugins/gabarito-mestre/gates/scripts/emenda-dono.mjs",
+    "plugins/gabarito-mestre/gates/test/dono-git-parado.test.mjs",
+    "plugins/gabarito-mestre/gates/test/encerrar-acerto.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t10.json"
+   ],
+   "reqs": [
+    "REQ-GIT-1"
+   ],
+   "descricao": "Liga o orçamento da T6 nos comandos do dono, e fecha 2 itens do mesmo código. Quem é quem (hooks/hooks.json): `/liberar` é liberar-teto.mjs, `/emenda` é emenda-dono.mjs; `/encerrar`, `/cortar`, `/adiar`, `/reabrir` e `/reabrir-entrega` são comando-dono.mjs. (1) Os 3 scripts definem o orçamento de 8 s na 1ª linha do `main` (hooks de 10 s). O git que os prende vem do loop.mjs que eles importam (`raizPrincipal`, `checkoutDaSessao`) e de `gitSeguro`: a T6 já os pôs sob o orçamento. (2) comando-dono.mjs:110 e :787 (`git config user.email`, sem prazo) passam pelo orçamento; a falha ali segue valendo o autor padrão, como hoje. (3) Estourou numa leitura sem a qual o comando não sabe o que fazer (hoje ele fica preso nela) ⇒ recusa com \"o git não respondeu em N s: repita\" e nada grava. A task muda tempo e mensagem, NUNCA o que o comando decide: com só o `worktree list` parado os comandos hoje respondem em 5,3 s agindo pela raiz (o `/cortar` corta; medido pelo revisor), e seguem assim, dizendo a causa no aviso. (4) Regressão declarada da 2.9.1 (backlog l.601): no `/encerrar`, com a base reescrita, uma sobra em `.git/worktrees` (pasta sem `gitdir`, ou arquivo solto como `.DS_Store`) faz recusar `pr_sem_a_entrega`, e a 2.9.0 encerrava; `secundariosPorArquivo` (comando-dono.mjs:428) passa a tratar ENOENT e ENOTDIR do `gitdir` como ausente, e só outro erro como ilegível. (5) Em encerrar-acerto.test.mjs, `prova-gh-travado` e `prova-git-travado` passam a asserir o prazo que o `gh` e o `git` injetados recebem (backlog l.597). Fora, declarado: o `/gabarito` (pausa-dono.mjs), o cartão de sessão, o relógio e o uso de subagent.",
+   "aceite": [
+    "Toda linha da tabela \"Cenas da T10\" do plano com 1 teste em dono-git-parado.test.mjs: o hook real como processo filho, com a entrada real do comando, e um `git` falso no PATH que para só no subcomando da cena.",
+    "matriz-liberar, matriz-emenda, matriz-cortar: tudo parado, só `--git-common-dir`, só `--abbrev-ref`, só `for-each-ref`, só `show` (5 cenas cada) ⇒ resposta em até 9 s, com a causa, e nenhum evento gravado.",
+    "lista-parada-age-pela-raiz: só `worktree list` parado ⇒ `/liberar`, `/emenda` e `/cortar` fazem o que fazem hoje (o `/cortar` corta, pela raiz), em até 6 s; a resposta diz a causa e o evento é o de hoje.",
+    "matriz-encerrar: as mesmas 5 cenas no `/encerrar`, com a prova pelo conteúdo rodando ⇒ resposta em até 9 s, com a causa; nada encerrado. Só `worktree list` parado ⇒ a decisão de hoje, com a causa.",
+    "issue-encerrar-sobra-em-worktrees: base reescrita, `.git/worktrees/x` sem `gitdir` e `.git/worktrees/.DS_Store` ⇒ o `/encerrar` encerra, como na 2.9.0; `gitdir` com EACCES ⇒ segue recusando, com a causa.",
+    "encerrar-acerto: o prazo recebido pelo `gh` injetado é 3 s e pelo `git` é 1 s, asseridos no argumento; os 2 testes deixam de depender do total de 6 s.",
+    "git-bom-igual: com o git bom, as cenas já existentes de `liberar-teto.test.mjs`, `loop-dono.test.mjs`, `encerrar-acerto.test.mjs` e `leitores-plano-checkout.test.mjs` passam sem mudar asserção (fora as 2 do item anterior).",
+    "Mutações em gm38-t10.json, no teste novo com --test-name-pattern: T10a o `/liberar` sem orçamento; T10b o `/emenda` sem orçamento; T10c o comando age depois do estouro de leitura que decide; T10d ENOENT do `gitdir` volta a ser ilegível; T10e EACCES do `gitdir` vira ausente.",
+    "Mais uma mutação: T10f com a lista parada o `/cortar` passa a recusar."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/dono-git-parado.test.mjs test/loop-base-entrega.test.mjs test/encerrar-acerto.test.mjs test/liberar-teto.test.mjs test/loop-dono.test.mjs test/leitores-plano-checkout.test.mjs test/skills-shell.test.mjs",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t10.json"
+  },
+  {
+   "id": "T9",
+   "titulo": "Versão 2.9.2 e textos públicos",
+   "deps": [
+    "T0a",
+    "T1",
+    "T2",
+    "T3",
+    "T4",
+    "T5",
+    "T6",
+    "T7",
+    "T8",
+    "T10"
+   ],
+   "arquivos": [
+    "CHANGELOG.md",
+    "README.md",
+    "docs/backlog.md",
+    "plugins/gabarito-mestre/.claude-plugin/plugin.json",
+    "plugins/gabarito-mestre/gates/package.json",
+    "plugins/gabarito-mestre/gates/test/package.test.mjs",
+    "plugins/gabarito-mestre/gates/test/skills-shell.test.mjs",
+    "plugins/gabarito-mestre/scripts/test/texto.test.sh",
+    "plugins/gabarito-mestre/skills/gabarito-loop/SKILL.md",
+    "plugins/gabarito-mestre/reference/referencia.md",
+    "plugins/gabarito-mestre/gates/test/textos-2-9-2.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t9.json"
+   ],
+   "reqs": [
+    "REQ-ENT-3",
+    "REQ-TET-4",
+    "REQ-SOM-2",
+    "REQ-GRD-7",
+    "REQ-GIT-1",
+    "REQ-APR-6"
+   ],
+   "descricao": "Abre por último, com o produto integrado. Curta: só o que mudou para quem usa e os limites que o usuário encontra. (1) Versão 2.9.2 no plugin.json e no package.json dos gates; package.test.mjs:49 e scripts/test/texto.test.sh:279 fixam \"2.9.1\" e mudam junto (ensaiado: os dois caem com a versão nova). (2) CHANGELOG [2.9.2]: \"Muda\" com 1 item por task de produto, com o nome do teste; \"Para quem já usa\" com as recusas novas do `executar` e a mudança do teto; \"Volta\"; \"Limites declarados\"; \"Issues que fecham\" (#132, #226); \"Parcial\" (#135: faltam dividir a task e a marca `tardio`); em \"Limites declarados\", entre outros: task nova no plano do checkout da entrega ainda sem commit não barra o deploy (empate: vale o plano da raiz, com aviso); \"Adiado\", com a promessa \"Para a 2.9.2\" da [2.9.1] item a item, dizendo que mudou por decisão do dono de 30/12 (D2). (3) A conduta de 5 condições do deploy da [2.9.1] sai: o que o produto recusa é dito como recusa; o que sobra à mão é dito com o comando (`git reset --keep origin/<base>`; arquivo ignorado ou não rastreado vai junto; branch nascida de outra entrega leva o código dela). A seção [2.9.1] não é reescrita: os testes `changelog-291-*` a prendem por hash. (4) docs/backlog.md: a linha da GM-37 que uma task fechou NÃO sai; ganha no fim da 2ª coluna \"**Feito na 2.9.2**\" (a forma que a GM-37 usou); a que muda de versão troca só a 3ª coluna. Como `changelog-291-backlog` (skills-shell.test.mjs:2610-2652) prende cada linha por hash, a lista do teste é atualizada na mesma task, só nos hashes das linhas tocadas, cada um citado no relatório; as linhas novas (MINOR desta entrega e as 3 pendentes da GM-37) entram como `| GM-38 `, fora do filtro daquele teste, presas por um teste novo. (5) SKILL.md: falhas esperadas do `executar` e a seção do teto (as linhas que a T3 não tocou). O resultado da T0a entra como estiver; a D3 e a D4, como o produto integrado se comporta.",
+   "aceite": [
+    "textos-2-9-2.test.mjs: a versão do plugin.json e do package.json é 2.9.2 e o CHANGELOG tem a seção [2.9.2] com \"Muda\", \"Para quem já usa\", \"Volta\", \"Limites declarados\", \"Issues que fecham\", \"Parcial\" e \"Adiado\"; a seção [2.9.1] segue igual (os testes `changelog-291-frases-*` passam sem mudança).",
+    "promessa-com-destino: cada item da promessa \"Para a 2.9.2\" da [2.9.1] (#93, #104, #115, #154, #109, #111, #137, #135, #209, #103, #136 item 3, o freio de custo, \"as outras paradas que só esperam um sim\", o Stop com integrar vivo, veredito-entrega na worktree) aparece na [2.9.2] com destino.",
+    "recusas-ditas-como-o-produto-diz: os códigos novos do `executar` citados no CHANGELOG e no SKILL.md existem no script com o mesmo nome (o teste lê os dois lados).",
+    "conduta-do-deploy-seguida: a seção do deploy, seguida ao pé da letra num repositório temporário com 2 entregas, pelo caminho bom e pelo de cada recusa, termina sem o código de uma entrega no deploy da outra (1 teste que executa os comandos escritos).",
+    "backlog-preso: `changelog-291-backlog` passa com a lista atualizada só nas linhas tocadas; nenhuma linha com destino \"2.9.2\" fica sem \"Feito na 2.9.2\" ou sem novo destino; as linhas `| GM-38 ` ficam presas por hash em textos-2-9-2.test.mjs.",
+    "skills-shell.test.mjs, package.test.mjs, `build.mjs --check`, texto.test.sh e `mod-test.sh` com rc 0.",
+    "Mutações em gm38-t9.json, em textos-2-9-2.test.mjs com --test-name-pattern: T9a versão 2.9.1 no plugin.json; T9b um código de recusa escrito com outro nome no SKILL.md; T9c um item da promessa sem destino; T9d uma linha `| GM-38 ` do backlog alterada."
+   ],
+   "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/textos-2-9-2.test.mjs test/package.test.mjs test/skills-shell.test.mjs test/executar-raiz.test.mjs && node scripts/build.mjs --check && bash ../scripts/test/texto.test.sh",
+   "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t9.json"
+  }
+ ]
+}

@@ -639,7 +639,7 @@ describe('aprendizados: lista D vigentes da árvore, sem exigir entrega nem plan
     assert.match(r.j.avisos[0], /GM-1 ilegível/);
   });
 
-  test('aprendizados-m-nunca-sai e --para filtra por destino exato', () => {
+  test('aprendizados-m-nunca-sai e --para filtra por destino exato, menos a correção, que leva também as de implementador', () => {
     const amb = ambiente();
     amb.semear([
       CI, D('so-instantaneo', ['instantaneo']), D('so-revisor', ['brief:revisor']), D('impl-e-spec', ['brief:implementador', 'spec']),
@@ -654,7 +654,7 @@ describe('aprendizados: lista D vigentes da árvore, sem exigir entrega nem plan
     const spec = amb.cli(['aprendizados', '--para', 'spec']);
     assert.deepEqual(spec.j.aprendizados.map((a) => a.regra), ['impl-e-spec']);
     const corr = amb.cli(['aprendizados', '--para', 'brief:correcao']);
-    assert.deepEqual(corr.j.aprendizados, []);
+    assert.deepEqual(corr.j.aprendizados.map((a) => a.regra), ['impl-e-spec']);
   });
 
   test('aprendizados-ordem-e-substituido: mais recente primeiro; o alvo de substitui sai', () => {

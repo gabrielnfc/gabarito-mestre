@@ -54,13 +54,13 @@ test('fumaca-aprende-e-volta: review MAJOR ⇒ aprender ⇒ aprendizado D ⇒ po
   assert.ok(ctx.endsWith(o.pousar.j.instantaneo), 'o instantâneo do cartão é byte a byte o do `pousar` (mesma projeção, sem o hook ter gravado nada antes de ler)');
   assert.ok(ctx.length <= 4329, `contexto do cartão ${ctx.length} > 4329`);
   assert.deepEqual(o.eventosDoCartao.map((e) => [e.tipo, e.dados]), [['sessao.inicio', { origem: 'clear' }], ['guarda.heartbeat', { fonte: 'origin', divergente: false }]], 'o hook grava só o início e o heartbeat da sessão nova');
-  // 6. `proxima` da sessão nova: o item implementador traz a regra; o de correção, não
+  // 6. `proxima` da sessão nova: os itens implementador e de correção trazem a regra (#226)
   const itens = o.proximaDespacha.j.acao.itens;
   assert.equal(o.proximaDespacha.j.acao.tipo, 'despachar');
   const impl = itens.find((i) => i.papel === 'implementador');
   assert.deepEqual([impl.task, impl.aprendizados], ['T2', [REGRA]]);
   const corr = itens.find((i) => i.papel === 'correcao');
-  assert.deepEqual([corr.task, corr.aprendizados], ['T1', []]);
+  assert.deepEqual([corr.task, corr.aprendizados], ['T1', [REGRA]]);
   // 7. T3 integrada ⇒ o fechamento é pendência, ancorada na ÚLTIMA integração
   const integradas = tipos('task.integrada');
   assert.deepEqual(integradas.map((e) => e.dados.task), ['T1', 'T2', 'T3']);

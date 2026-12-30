@@ -202,8 +202,8 @@
   {
     "nome": "T7v_checkout_que_falha_vira_o_cwd",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "de": "    throw new Falha('checkout_ilegivel', ",
-    "para": "    return cwd; throw new Falha('checkout_ilegivel', ",
+    "de": "lerSpecs, carregarPlano };\n  } catch (e) {\n    throw new Falha('checkout_ilegivel', ",
+    "para": "lerSpecs, carregarPlano };\n  } catch (e) {\n    return cwd; throw new Falha('checkout_ilegivel', ",
     "teste": "node --experimental-strip-types --test --test-name-pattern responder-checkout-ilegivel test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -562,8 +562,8 @@
   {
     "nome": "T7v29_checkout_que_falha_vira_o_cwd_com_specs_vazias",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/responder.mjs",
-    "de": "throw new Falha('checkout_ilegivel', ",
-    "para": "return { checkout: cwd, lerSpecs: () => [], carregarPlano: () => { throw new Error('x'); } }; throw new Falha('checkout_ilegivel', ",
+    "de": "lerSpecs, carregarPlano };\n  } catch (e) {\n    throw new Falha('checkout_ilegivel', ",
+    "para": "lerSpecs, carregarPlano };\n  } catch (e) {\n    return { checkout: cwd, lerSpecs: () => [], carregarPlano: () => { throw new Error('x'); } }; throw new Falha('checkout_ilegivel', ",
     "teste": "node --experimental-strip-types --test --test-name-pattern responder-checkout-ilegivel test/responder-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
