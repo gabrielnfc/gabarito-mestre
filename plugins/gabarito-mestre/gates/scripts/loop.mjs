@@ -638,7 +638,7 @@ const semGit = new Map();
 const decisoes = new Map();
 const esquecerDecisao = (raiz) => { semGit.delete(raiz); decisoes.delete(raiz); };
 /** Começa uma decisão nova: nada lembrado e o orçamento inteiro (`undefined`: sem teto). `origemMs`: quanto custou a última leitura do config de origin. */
-function novaDecisao(raiz, orcamentoMs, origemMs = custoDeOrigin.get(raiz) ?? 0) {
+function novaDecisao(raiz, orcamentoMs, origemMs = custoDeOrigin) {
   esquecerDecisao(raiz);
   decisoes.set(raiz, { escolhas: new Map(), orc: orcamentoMs === undefined ? null : { totalMs: orcamentoMs, restaMs: orcamentoMs, origemMs } });
 }
@@ -652,12 +652,12 @@ export const falhaDoGit = (raiz) => semGit.get(raiz);
 /** O que o dono faz com esse aviso, para os 2 hooks. `valeu`: o comando foi aceito. */
 export const saidaDoAviso = (valeu) => `${valeu ? 'o comando valeu com o plano da raiz; ' : ''}confira o git e, se há plano da entrega em outro checkout, confira o resultado`;
 
-/** Raiz ⇒ quanto custou a última leitura do config de origin (ms), a mesma que a procura do plano faz por dentro, sem prazo (lib/config.mjs não o recebe): diz se ela cabe no que resta do orçamento. */
-const custoDeOrigin = new Map();
+/** Quanto custou a última leitura do config de origin (ms), a mesma que a procura do plano faz por dentro, sem prazo (lib/config.mjs não o recebe): diz se ela cabe no que resta do orçamento. */
+let custoDeOrigin = 0;
 function idPadraoMedido(raiz) {
   const t0 = performance.now();
   const id = idPadraoDe(raiz);
-  custoDeOrigin.set(raiz, performance.now() - t0);
+  custoDeOrigin = performance.now() - t0;
   return id;
 }
 
@@ -693,10 +693,10 @@ function noOrcamento(orc, fn, perguntas = 1) {
   const prazo = Math.max(1, Math.floor(orc.restaMs / perguntas)); // 0 seria "sem prazo"
   definirPrazoGit(prazo);
   const t0 = performance.now();
-  try { return fn(prazo); } finally {
-    orc.restaMs -= performance.now() - t0;
-    definirPrazoGit();
-  }
+  const r = fn(prazo); // nenhuma das 3 leituras lança
+  orc.restaMs -= performance.now() - t0;
+  definirPrazoGit();
+  return r;
 }
 
 /** Segundos do último commit que tocou o plano no checkout: `{ data }` (`null`: sem commit) ou `{ falha }` com o código. */

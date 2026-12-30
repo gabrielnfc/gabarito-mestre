@@ -1122,7 +1122,7 @@
   {
     "nome": "T8o1_o_gasto_nao_se_desconta",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "    orc.restaMs -= performance.now() - t0;\n",
+    "de": "  orc.restaMs -= performance.now() - t0;\n",
     "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.diferente test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -1154,8 +1154,8 @@
   {
     "nome": "T8o5_o_prazo_da_procura_fica_no_modulo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "    orc.restaMs -= performance.now() - t0;\n    definirPrazoGit();\n",
-    "para": "    orc.restaMs -= performance.now() - t0;\n",
+    "de": "t0;\n  definirPrazoGit();\n  return r;",
+    "para": "t0;\n  return r;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.importados test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -1316,7 +1316,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
     "de": "  if (aqui === null || la === null || aqui === la) return {",
     "para": "  if (aqui === null || aqui === la) return {",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.no.empate test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -1324,7 +1324,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
     "de": "  if (aqui === null || la === null || aqui === la) return {",
     "para": "  if (aqui === null || la === null) return {",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.no.empate test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -1477,6 +1477,30 @@
     "de": "não coube em ${orc.totalMs / 1000} s",
     "para": "não coube no prazo",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q7_a_decisao_nova_guarda_a_falha_velha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  esquecerDecisao(raiz);\n  decisoes.set(",
+    "para": "  decisoes.set(",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.falha.lembrada test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8q8_a_falha_de_uma_entrega_troca_a_escolha_de_outra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (!escolhas.has(c.entrega)) {",
+    "para": "  if (!escolhas.has(c.entrega) || semGit.has(c.raiz)) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.escolha.vale test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8f14_o_aviso_diz_sempre_1_s",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "{ totalMs: orcamentoMs, restaMs: orcamentoMs, origemMs }",
+    "para": "{ totalMs: 1000, restaMs: orcamentoMs, origemMs }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
