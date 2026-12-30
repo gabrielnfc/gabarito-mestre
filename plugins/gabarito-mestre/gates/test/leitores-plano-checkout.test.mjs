@@ -1979,24 +1979,28 @@ function prontoParaExecutar(m, { noRegistro, doisPlanos = false }) {
   return b;
 }
 
-test('executar-2b-e-2c-leem-o-registro-na-raiz: com o plano na raiz (2b) ou nos dois (2c), o registro só na RAIZ roda o deploy e o registro só no SECUNDÁRIO recusa registro_nao_commitado sem deixar rastro de deploy (RV1) (T9cn)', () => {
-  for (const doisPlanos of [false, true]) {
+test('executar-2b-e-2c-leem-o-registro-na-raiz: com o registro só na RAIZ, o plano só nela (2b) roda o deploy e o plano mais novo no secundário (2c) recusa plano_divergente (GM-38 T1); o registro só no SECUNDÁRIO recusa registro_nao_commitado dizendo onde ele está; nenhuma recusa deixa rastro de deploy (RV1) (T9cn)', async (t) => {
+  // um subteste por plano: a queda de um não cala o outro (e o tempo da mutação morta segue perto do basal)
+  for (const doisPlanos of [false, true]) await t.test(`executar-2b-e-2c: ${doisPlanos ? '2c' : '2b'}`, () => {
     const rotulo = doisPlanos ? '2c' : '2b';
-    { // registro só na raiz: roda
+    { // registro só na raiz: em 2b roda; em 2c o registro da raiz passa e o plano do secundário, mais novo, recusa (REQ-ENT-3)
       const m = mundo();
       const b = prontoParaExecutar(m, { noRegistro: 'raiz', doisPlanos });
       const r = entregaCli('executar', b);
-      assert.equal(r.j.ok, true, `${rotulo}: ${JSON.stringify(r.j)}`);
-      assert.equal(existsSync(join(m.marcas, 'deploy')), true, `${rotulo}: o deploy rodou`);
+      if (doisPlanos) assert.equal(r.j.erro, 'plano_divergente', `${rotulo}: ${JSON.stringify(r.j)}`);
+      else assert.equal(r.j.ok, true, `${rotulo}: ${JSON.stringify(r.j)}`);
+      assert.equal(existsSync(join(m.marcas, 'deploy')), !doisPlanos, `${rotulo}: o deploy só rodou em 2b`);
+      assert.equal(existsSync(join(m.marcas, 'exec.log')), !doisPlanos, `${rotulo}: nenhum comando do config rodou em 2c`);
     }
     { // registro só no secundário: recusa, sem rastro
       const m = mundo();
       const b = prontoParaExecutar(m, { noRegistro: 'secundario', doisPlanos });
       const r = entregaCli('executar', b);
       assert.equal(r.j.erro, 'registro_nao_commitado', `${rotulo}: ${JSON.stringify(r.j)}`);
+      assert.ok(r.j.mensagem.includes(b), `${rotulo}: a mensagem diz em que checkout está o registro: ${r.j.mensagem}`);
       assert.equal(existsSync(join(m.marcas, 'exec.log')), false, `${rotulo}: nenhum comando do config rodou`);
       assert.equal(existsSync(join(m.marcas, 'deploy')), false, `${rotulo}: o deploy não deixou rastro`);
     }
-  }
+  });
 });
 

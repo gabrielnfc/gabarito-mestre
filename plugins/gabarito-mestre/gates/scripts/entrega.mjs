@@ -356,9 +356,12 @@ function conferirRaiz(c, p, forma) {
     avisos.push(`${erro}: ${texto}`);
   };
   esquecerWorktrees(c.raiz); // processo longo: a repetição não decide pela lista de antes
-  const l = checkoutParaLer(c.raiz, c.entrega);
-  if (l.motivo === 'sem_git') throw naoConferido(l.aviso.replace(/: leio da raiz$/, ''));
-  const cands = secundariosDe(l);
+  const d = dirDoPlano(c.raiz, c.entrega); // a mesma escolha do `decidir`
+  const causa = () => d.aviso.replace(/: leio da raiz( principal)?$/, '');
+  if (d.motivo === 'sem_git') throw naoConferido(causa());
+  if (d.aviso !== null && d.motivo !== 'plano_ilegivel') campos.aviso_plano = d.aviso;
+  // `dirDoPlano` respondeu: a lista de checkouts e a forma do id já estão guardadas, e as 2 linhas abaixo leem a mesma foto
+  const cands = secundariosDe(checkoutParaLer(c.raiz, c.entrega));
   const branch = branchDaRaiz(c);
 
   // R. A base antes: o nome dela pode ter a forma de um id. Branch de task (`wt/…`) de outra entrega também conta: traz o código dela pela metade
@@ -367,10 +370,8 @@ function conferirRaiz(c, p, forma) {
     regra('raiz_em_outra_entrega', `a raiz ${c.raiz} está na branch ${branch}, da entrega ${id}, e o deploy da ${c.entrega} levaria o código dela junto: em ${c.raiz}, rode \`git switch ${paraShell(base)}\` e repita`);
   }
 
-  // P. A mesma escolha do `decidir`
-  const d = dirDoPlano(c.raiz, c.entrega);
-  if (d.motivo === 'sem_git' || d.motivo === 'plano_ilegivel') throw naoConferido(d.aviso.replace(/: leio da raiz( principal)?$/, ''));
-  if (d.aviso !== null) campos.aviso_plano = d.aviso;
+  // P. O plano da raiz é o que o `decidir` leria?
+  if (d.motivo === 'plano_ilegivel') throw naoConferido(causa());
   if (d.checkout !== c.raiz) {
     let dele;
     try { dele = readFileSync(join(d.dir, 'plano.json'), 'utf8'); } catch (e) { throw naoConferido(`plano.json ilegível em ${d.dir}: ${e.code ?? e.message}`); }

@@ -294,13 +294,26 @@ test('cena-10-branch-sem-id: a raiz em branch sem id, sem o código ⇒ entrega_
 
 test('cena-11 (issue-deploy-sem-o-codigo): a raiz na base sem o merge ⇒ entrega_fora_da_raiz com as 2 saídas; feito o merge, roda', () => {
   const { m, b } = semMerge();
+  recusa(m, 'entrega_fora_da_raiz', { cwd: b });
   const r = recusa(m, 'entrega_fora_da_raiz');
   assert.match(r.mensagem, /na branch main/);
+  assert.ok(r.mensagem.includes(`em ${m.raiz}, se falta o merge`), `diz onde rodar: ${r.mensagem}`);
   assert.match(r.mensagem, /Nada foi rodado nem gravado/);
   assert.deepEqual(comandosDe(saidaDeRemover(r.mensagem)), [`git worktree remove '${b}'`]);
   assert.deepEqual(obedecer(m, saidaDoMerge(r.mensagem)), [`git merge enabler/${ID}-b`], 'na base não manda ir à base');
   assert.equal(readFileSync(join(m.raiz, 'src', 'T1.txt'), 'utf8'), 'codigo da entrega\n');
   roda(m);
+});
+
+test('cena-11-tag-com-o-nome-da-branch: uma tag homônima, contida na raiz, não responde pela branch ⇒ entrega_fora_da_raiz', () => {
+  const { m } = semMerge();
+  g(m.raiz, 'tag', `enabler/${ID}-b`, 'main');
+  recusa(m, 'entrega_fora_da_raiz');
+});
+
+test('cena-3-git-dir-no-ambiente: GIT_DIR de outro repositório no ambiente não muda a resposta ⇒ roda', () => {
+  const { m } = mesclada();
+  roda(m, { env: { GIT_DIR: join(m.topo, 'origin.git') } });
 });
 
 test('cena-11-nome-com-aspas: branch com caractere do shell ⇒ o comando da mensagem roda como está', () => {
@@ -394,7 +407,7 @@ test('cena-16 (executar-nao-comparou-nao-roda): plano.json do secundário ilegí
   const r = recusa(m, 'plano_nao_conferido');
   assert.ok(r.mensagem.includes(join(b, PLANO)), r.mensagem);
   assert.match(r.mensagem, /repita/);
-  assert.doesNotMatch(r.mensagem, /leio da raiz/);
+  assert.doesNotMatch(JSON.stringify(r), /leio da raiz/, 'não diz que leu o que recusou');
   chmodSync(join(b, PLANO), 0o644);
   roda(m);
   // o plano do secundário é o mais novo (o `log` o data) e fecha antes da comparação
@@ -407,7 +420,7 @@ test('cena-16 (executar-nao-comparou-nao-roda): plano.json do secundário ilegí
 });
 
 test('cena-17 (executar-nao-comparou-nao-roda): o merge-base que falha ou não responde ⇒ git_falhou, que manda repetir; repetido, roda', () => {
-  for (const [corpo, causa] of [['echo "fatal: quebrou" >&2; exit 128', /fatal: quebrou/], ['exec sleep 30', /ETIMEDOUT/]]) {
+  for (const [corpo, causa] of [['exec sleep 30', /ETIMEDOUT/], ['echo "fatal: quebrou" >&2; exit 128', /fatal: quebrou/]]) {
     const { m } = mesclada();
     secundario(m, 'c');
     const falso = gitFalso('merge-base', corpo);
@@ -597,6 +610,7 @@ test('forma-avisa (D4 "não"): em "avisa" as cenas das 3 recusas rodam o deploy,
     const r = await emProcesso(m, { formaDaRaiz: 'avisa' });
     assert.equal(r.ok, true, `${erro}: ${JSON.stringify(r)}`);
     assert.equal(deployRodou(m), true, erro);
+    assert.equal(typeof r.aviso_raiz, 'string', `${erro}: sem aviso_raiz`);
     assert.ok(r.aviso_raiz.startsWith(`${erro}: ${dito}`), `${erro}: ${r.aviso_raiz}`);
     assert.doesNotMatch(r.aviso_raiz, /Nada foi rodado/);
     // plano divergente é também código fora da raiz: os 2 avisos saem
@@ -624,10 +638,10 @@ test('forma-so-em-processo: o CLI não aceita a forma, e forma desconhecida recu
   assert.equal(deployRodou(m), false);
 });
 
-test('repeticao-no-mesmo-processo: a repetição relê os checkouts: recusa, checkout removido, roda', async () => {
-  const { m, b } = semMerge();
-  assert.equal((await emProcesso(m)).erro, 'entrega_fora_da_raiz');
-  g(m.raiz, 'worktree', 'remove', b);
+test('repeticao-no-mesmo-processo: a repetição relê os checkouts: recusa pela branch da raiz, raiz na base, roda', async () => {
+  const m = raizNaOutra({ comCheckout: true });
+  assert.equal((await emProcesso(m)).erro, 'raiz_em_outra_entrega');
+  g(m.raiz, 'switch', '-q', 'main');
   assert.equal((await emProcesso(m)).ok, true);
 });
 
@@ -636,6 +650,9 @@ test('avisos-nao-se-perdem: a recusa leva o aviso da config; o evento que não g
   assert.match(recusa(m, 'entrega_fora_da_raiz').aviso, /nenhuma base declarada/);
   const { m: m2 } = mesclada();
   const c = secundario(m2, 'c');
+  g(m2.raiz, 'switch', '-q', '-c', `feat/${OUTRA}-x`);
+  assert.match(recusa(m2, 'raiz_em_outra_entrega').aviso_plano, /2 checkouts/);
+  g(m2.raiz, 'switch', '-q', 'main');
   commitar(c, { 'src/c.txt': 'x\n' }, 'fora');
   const antes = bytesDoDiario(m2);
   const r = await emProcesso(m2, { formaDaRaiz: 'avisa', append: () => ({ ok: false, erro: 'injetado' }) });
