@@ -360,10 +360,9 @@ function recusarRegistroNoSecundario(c, caminho) {
   const naoLi = (causa) => new Falha('git_falhou', `${caminho} não está no git da raiz ${c.raiz}, e não consegui conferir se está no checkout da entrega (${causa}): nada foi rodado nem gravado; repita`);
   const lido = checkoutParaLer(c.raiz, c.entrega);
   if (lido.motivo === 'sem_git') throw naoLi(semLeio(lido.aviso));
-  if (lido.motivo === 'principal') return;
   const origin = lerConfigOrigin(c.raiz);
   if (originNaoLido(origin)) throw naoLi(origin.motivo);
-  const trancado = checkoutIlegivel(c, idPadraoDoConfig(origin.cfg));
+  const trancado = checkoutIlegivel(c, lido, idPadraoDoConfig(origin.cfg));
   if (trancado !== undefined) throw naoLi(trancado);
   const cands = secundariosDe(lido);
   if (cands.length === 0) return;
@@ -426,8 +425,9 @@ function lerBaseEstrita(c, origin) {
   return resolverBaseEntrega(lerConfigEntrega(origin.cfg), origin.cfg?.entrega?.base !== undefined, doHead);
 }
 
-/** O checkout secundário da entrega que existe e não se deixa ler (`<caminho> (<erro>)`): a lib o daria por apagado. `undefined` sem nenhum. */
-function checkoutIlegivel(c, idPadrao) {
+/** O checkout secundário da entrega que existe e não se deixa ler (`<caminho> (<erro>)`): a lib o daria por apagado. `undefined` sem nenhum, ou com a entrega no principal (`lido`). */
+function checkoutIlegivel(c, lido, idPadrao) {
+  if (lido.motivo === 'principal') return undefined;
   for (const b of worktreesDe(c.raiz).blocos.slice(1)) {
     if (b.branch === null || b.branch.startsWith('wt/') || idDaBranch(b.branch, idPadrao) !== c.entrega) continue;
     const estado = estadoDe(join(b.caminho, '.git'));
@@ -517,10 +517,8 @@ function conferirRaiz(c, p, forma) {
   let relida;
   try { relida = lerBaseEstrita(c, origin); } catch (e) { throw naoConferido(causaDoGit(e), 'qual é a base da entrega'); }
   if (relida.base !== base || relida.aviso !== p.avisoDaBase) throw naoConferido('a 1ª leitura do config deu outra resposta', 'qual é a base da entrega');
-  if (lido.motivo !== 'principal') {
-    const trancado = checkoutIlegivel(c, idPadrao);
-    if (trancado !== undefined) throw naoConferido(trancado);
-  }
+  const trancado = checkoutIlegivel(c, lido, idPadrao);
+  if (trancado !== undefined) throw naoConferido(trancado);
   if (d.motivo === 'secundario_sem_plano') {
     const arq = join(lido.caminho, '.harness', 'entregas', c.entrega, 'plano.json');
     const estado = estadoDe(arq);

@@ -946,7 +946,7 @@
   {
     "nome": "T1dr_registro_olha_os_outros_com_a_entrega_no_principal",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "  if (lido.motivo === 'principal') return;\n",
+    "de": "  if (lido.motivo === 'principal') return undefined;\n",
     "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-no-registro\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -970,8 +970,8 @@
   {
     "nome": "T1du_trancado_barra_com_a_entrega_no_principal",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "if (lido.motivo !== 'principal') {",
-    "para": "if (true) {",
+    "de": "  if (lido.motivo === 'principal') return undefined;\n",
+    "para": "",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-que-nao-conta\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
