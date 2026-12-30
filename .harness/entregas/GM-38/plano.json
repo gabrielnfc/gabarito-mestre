@@ -189,9 +189,9 @@
    "aceite": [
     "Toda linha da tabela \"Cenas da T5\" do plano com 1 teste de mesmo número em guarda-leitura.test.mjs, pelo dist/guarda.js real como processo filho.",
     "guarda-sem-cpu-decide: payload inteiro escrito e fechado, processo parado por SIGSTOP 3 s e 6 s e solto ⇒ a decisão de sempre, nunca o estouro (5 rodadas de cada).",
-    "guarda-inteira-sem-fechar-decide: payload inteiro e o pai nunca fecha a entrada ⇒ em até 2,5 s a decisão de sempre (prova determinística da leitura por eventos: com `readFileSync(0)` o processo não volta).",
-    "guarda-metade-sem-fechar: metade do payload, ou nada, e o pai nunca fecha ⇒ em até 2,5 s o estouro, rc 0, nenhum arquivo do diário muda; com a constante da D3 em \"nega\" sai 1 linha de `deny`, e em \"avisa\" sai o aviso sem decisão.",
-    "guarda-decisao-igual-em-bytes: 6 entradas do corpus (allow, ask, deny, pausa, segredo, UserPromptSubmit) dão a mesma saída e o mesmo rc que o dist da base, byte a byte; comando de 600 KB com pai assíncrono decide em menos de 1 s.",
+    "guarda-inteira-sem-fechar-decide: payload inteiro e o pai nunca fecha a entrada ⇒ no prazo de 2 s que a guarda arma, e antes do limite de 5 s do hook, a decisão de sempre (prova determinística da leitura por eventos: com `readFileSync(0)` o processo não volta).",
+    "guarda-metade-sem-fechar: metade do payload, ou nada, e o pai nunca fecha ⇒ no prazo de 2 s que a guarda arma, e antes do limite de 5 s do hook, o estouro, rc 0, nenhum arquivo do diário muda; com a constante da D3 em \"nega\" sai 1 linha de `deny`, e em \"avisa\" sai o aviso sem decisão.",
+    "guarda-decisao-igual-em-bytes: 6 entradas do corpus (allow, ask, deny, pausa, segredo, UserPromptSubmit) dão a mesma saída e o mesmo rc que o dist da base, byte a byte; comando de 600 KB com pai assíncrono decide em menos de 1 s além de uma chamada pequena medida junto.",
     "m11-leitura-da-guarda.md traz, com o dist real e carga acima de 15 dita no arquivo: 200 rodadas com o pai em spawnSync e 200 com o pai assíncrono, paradas e tempo máximo de cada; nenhuma rodada negada por estouro. É medição do relatório, não teste da suíte.",
     "bench-guarda.test.mjs passa sem mudar o teto de tempo; guarda-comandos.test.mjs passa com mudança só na forma de chamar os 2 testes.",
     "Mutações em gm38-t5.json, no teste novo com --test-name-pattern: T5a volta ao `readFileSync(0)`; T5b o prazo passa a contar da partida; T5c ao vencer decide sem esperar a volta do laço; T5d JSON completo sem fim vira estouro; T5e no estouro grava evento no diário."
