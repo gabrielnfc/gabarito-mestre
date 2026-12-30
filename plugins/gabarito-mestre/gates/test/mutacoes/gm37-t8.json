@@ -1128,26 +1128,26 @@
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T8o2_o_que_resta_nao_se_divide",
+    "nome": "T8o2_o_que_resta_se_divide",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "Math.floor(orc.restaMs / perguntas)",
-    "para": "Math.floor(orc.restaMs)",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.270.ms test/loop-base-entrega.test.mjs",
+    "de": "Math.floor(orc.restaMs)",
+    "para": "Math.floor(orc.restaMs / 2)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.cada.data.recebe test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
-    "nome": "T8o3_a_2a_data_divide_por_2",
+    "nome": "T8o3_a_1a_data_recebe_so_metade",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "dataDoPlano(p, rel, prazo), 2 - i)",
-    "para": "dataDoPlano(p, rel, prazo), 2)",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.git.de.20.ms,.1.entrega.s.,.plano.diferente test/loop-base-entrega.test.mjs",
+    "de": "noOrcamento(orc, (prazo) => dataDoPlano(p, rel, prazo))",
+    "para": "noOrcamento(orc, (prazo) => dataDoPlano(p, rel, Math.max(1, Math.floor(prazo / (2 - datas.length)))))",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.cada.data.recebe test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T8o4_prazo_0_e_sem_prazo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
-    "de": "Math.max(1, Math.floor(orc.restaMs / perguntas))",
-    "para": "Math.floor(orc.restaMs / perguntas)",
+    "de": "Math.max(1, Math.floor(orc.restaMs))",
+    "para": "Math.floor(orc.restaMs)",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.dentro.do.or test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -1509,6 +1509,22 @@
     "de": "      const { raiz } = e;\n",
     "para": "      const raiz = raizPrincipal(cwd);\n",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "C2M2_o_aviso_de_2_checkouts_some_com_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  const rel = join('.harness', 'entregas', c.entrega, 'plano.json');\n",
+    "para": "  if (l.motivo === 'varios') return daRaiz;\n  const rel = join('.harness', 'entregas', c.entrega, 'plano.json');\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.entrega.em.2 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8e14_o_aviso_do_plano_que_nao_abre_some_com_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "  if (daqui === null || dela === null || daqui === dela) return dirDoPlano",
+    "para": "  if (dela === null) return daRaiz;\n  if (daqui === null || daqui === dela) return dirDoPlano",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.o.plano.do.secund test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
