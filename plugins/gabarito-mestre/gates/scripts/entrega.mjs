@@ -17,8 +17,15 @@
  *
  * PRÉ-CONDIÇÕES de `executar`, na ordem, sem efeito até a decisão: uso · lock `<dirEntrega>/entrega.lock` (`wx`; órfão NÃO é quebrado: o estado de
  * produção é desconhecido) · `.harness/PAUSAR` · plano e diário legíveis · entrega completa (`proximaAcao` = `concluir` e nenhuma proposta de emenda
- * aberta, pelo núcleo) · política efetiva (o plano só aperta) · checkout principal sem mudança rastreada · decisão `subir`. `decidir` repete as de `PAUSAR` a política,
- * sem lock e sem conferir o checkout.
+ * aberta, pelo núcleo) · política efetiva (o plano só aperta) · checkout principal sem mudança rastreada · decisão `subir` · as 3 perguntas da raiz.
+ * `decidir` repete as de `PAUSAR` a política, sem lock e sem conferir o checkout nem a raiz.
+ *
+ * AS 3 PERGUNTAS DA RAIZ (GM-38 T1, REQ-ENT-3; `conferirRaiz`). O deploy roda no checkout principal: só com a decisão `subir`, e antes de qualquer evento ou comando, na ordem
+ * R, P, C (R antes: a saída de P e de C manda fazer merge na raiz). R: a raiz está na branch de OUTRA entrega ⇒ `raiz_em_outra_entrega` (a base é conferida antes; HEAD solto e
+ * branch sem id passam). P: o `decidir` leria o plano de outro checkout e ele difere ⇒ `plano_divergente`. C: a ponta de cada checkout secundário da entrega está contida no HEAD
+ * da raiz; não ⇒ `entrega_fora_da_raiz`. Essas 3 seguem `FORMA_DA_RAIZ` (recusar, ou rodar com `aviso_raiz`). Não ter conseguido comparar recusa sempre: `plano_nao_conferido`, `git_falhou`.
+ * LIMITES: arquivo não rastreado na raiz vai junto; branch nascida da de outra entrega leva o código dela; sem checkout da entrega (ou com ele em HEAD solto) nada é comparado;
+ * mudança sem commit no checkout da entrega não barra.
  *
  * EXECUÇÃO. `producao.acesso` ANTES de `entrega.inicio` (falha de append antes do deploy aborta sem rodar nada e sem `inicio` órfão); depois do
  * `inicio` nenhuma falha de append interrompe deploy, smoke nem rollback: entra em `avisos` e o rc é 1. Cada etapa é um processo com o grupo dele
@@ -42,12 +49,13 @@ import { closeSync, existsSync, fsyncSync, lstatSync, openSync, readdirSync, rea
 import { basename, dirname, join, relative } from 'node:path';
 import { createHash } from 'node:crypto';
 import { ehEntrypoint } from '../lib/cli.mjs';
-import { lerBaseDaEntrega } from '../lib/config.mjs';
+import { idPadraoDe, lerBaseDaEntrega } from '../lib/config.mjs';
 import * as diario from '../dist/diario.js';
 import { decidirEntrega, lerConfigEntrega, politicaEfetiva, resolverBaseEntrega } from '../dist/entrega.js';
 import { ordenar, proximaAcao } from '../dist/loop.js';
 import { validarPlano } from '../dist/plano.js';
-import { checkoutParaLer, definirPrazoGit, dirDoPlano } from '../lib/base-entrega.mjs';
+import { idDaBranch } from '../dist/trilha.js';
+import { checkoutParaLer, definirPrazoGit, dirDoPlano, esquecerWorktrees, PRAZO_GIT_PADRAO_MS, worktreesDe } from '../lib/base-entrega.mjs';
 import { exigirPosse } from './loop-vaga.mjs';
 import { comRecibo } from './loop-recibo.mjs';
 import { avisoSemReview, revisadoNoHead } from './loop-veredito.mjs';
@@ -59,6 +67,11 @@ const GRACA_MS = 500;
 const GIT_REDIRECIONA = ['GIT_DIR', 'GIT_WORK_TREE', 'GIT_INDEX_FILE', 'GIT_OBJECT_DIRECTORY', 'GIT_ALTERNATE_OBJECT_DIRECTORIES', 'GIT_COMMON_DIR', 'GIT_NAMESPACE'];
 const SINAIS_NEUTROS = { slots: 1, percent: null, x: 50, pausado: false, vivos: 0, tokens: null, tetoTokens: null, podePousar: false };
 const USO = 'uso: entrega.mjs decidir|executar [--entrega GM-10] [--sessao <id>] | devolver --motivo <texto> [--entrega GM-10] [--sessao <id>]';
+/**
+ * O que o `executar` faz quando a raiz responde "não" a uma das 3 perguntas (`conferirRaiz`): 'recusa' (nada roda) ou 'avisa' (roda, com `aviso_raiz`).
+ * Decisão do dono (D4 da GM-38): trocar a forma é trocar esta linha.
+ */
+const FORMA_DA_RAIZ = 'recusa';
 const MOTIVO_MAX = 200; // code points, a mesma régua de `formas.ts` (`entrega.devolvida`)
 
 /** Falha com código: vira `{ok:false, erro, mensagem, ...extra}` e rc 1 (ou 2 para uso). */
@@ -82,9 +95,14 @@ const aSaida = (e) => (e instanceof Falha
 
 // ─────────────────────────────────────────────────────────────── git e contexto
 
-function git(cwd, ...args) {
+function envDoGit() {
   const env = { ...process.env };
   for (const k of GIT_REDIRECIONA) delete env[k];
+  return env;
+}
+
+function git(cwd, ...args) {
+  const env = envDoGit();
   try {
     return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env, maxBuffer: 64 * 1024 * 1024 }).trim();
   } catch (e) {
@@ -167,7 +185,7 @@ function carregarPlano(c, { soRaiz }) {
   const v = validarPlano(bruto);
   if (!v.ok) throw new Falha('plano_invalido', `${rel}: ${v.erro}${nota}`);
   if (v.plano.entrega !== c.entrega) throw new Falha('plano_invalido', `${rel}: entrega "${v.plano.entrega}" difere da pasta "${c.entrega}"${nota}`);
-  return { plano: v.plano, aviso: onde.aviso };
+  return { plano: v.plano, aviso: onde.aviso, texto };
 }
 
 const sha = (s) => createHash('sha256').update(s).digest('hex');
@@ -275,6 +293,106 @@ export function pausado(c) {
   }
 }
 
+// ─────────────────────────────────────────────────────────────── a raiz e o checkout da entrega (só o `executar`)
+
+/** Nome colado num comando do shell: aspas só quando ele tem algo além de letras, dígitos e `._/@%+=:,-`. */
+const paraShell = (s) => (/^[\w./@%+=:,-]+$/.test(s) ? s : `'${s.replaceAll("'", "'\\''")}'`);
+/** Os checkouts secundários que carregam a entrega; vazio com ela no principal, sem checkout ou sem git. */
+const secundariosDe = (l) => (l.motivo === 'secundario' || l.motivo === 'varios' ? l.candidatos : []);
+/** A branch da raiz principal, da lista de worktrees já lida; `null` em HEAD solto. */
+const branchDaRaiz = (c) => worktreesDe(c.raiz).principal?.branch ?? null;
+/** "`git switch <base>` e " quando a raiz não está na base: o merge entra na base, nunca num commit solto ou noutra branch. */
+const irABase = (branch, base) => (branch === base ? '' : `\`git switch ${paraShell(base)}\` e `);
+const mergeDe = (cands) => cands.map((b) => `\`git merge ${paraShell(b.branch)}\``).join(' e ');
+
+/** As 2 saídas de quem tem um checkout da entrega fora da raiz: o merge, ou remover o checkout. */
+function saidasDoCheckout(c, cands, branch, base) {
+  const remover = cands.map((b) => `\`git worktree remove ${paraShell(b.caminho)}\``).join(' e ');
+  return `em ${c.raiz}, se falta o merge: ${irABase(branch, base)}${mergeDe(cands)}; se a entrega já entrou por squash, rebase ou cherry-pick, ou se o checkout não será mesclado: ${remover}; depois repita`;
+}
+
+/**
+ * `registro.md` fora do git da raiz com a entrega em checkout secundário: gerar de novo commitaria lá, em círculo; o que falta é a branch na raiz. Lança a recusa que diz isso
+ * (e manda gerar antes, se nenhum checkout o tem commitado). Sem checkout secundário só volta, e vale a mensagem de sempre.
+ */
+function recusarRegistroNoSecundario(c, caminho) {
+  const cands = secundariosDe(checkoutParaLer(c.raiz, c.entrega));
+  if (cands.length === 0) return;
+  const com = cands.filter((b) => {
+    try { git(c.raiz, 'cat-file', '-e', `refs/heads/${b.branch}:${caminho}`); return true; } catch { return false; }
+  });
+  const lista = com.length > 0 ? com : cands;
+  const onde = lista.map((b) => `${b.caminho} (branch ${b.branch})`).join('; ');
+  const estado = com.length > 0
+    ? `está commitado no checkout ${onde}: traga a branch à raiz`
+    : `nem no checkout da entrega, ${onde}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita lá) e depois traga a branch à raiz`;
+  const { resolvida } = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega });
+  throw new Falha('registro_nao_commitado', `${caminho} não está no git da raiz ${c.raiz}; ${estado}, em ${c.raiz}: ${irABase(branchDaRaiz(c), resolvida.base)}${mergeDe(lista)}; depois repita. A entrega não sobe sem o registro no HEAD da raiz`);
+}
+
+/** A ponta de `branch` está contida no HEAD da raiz? `{ sim }`, ou `{ causa }` quando não se sabe: só o rc 1 do git é "não". */
+function contidaNaRaiz(c, branch) {
+  try {
+    execFileSync('git', ['-C', c.raiz, 'merge-base', '--is-ancestor', `refs/heads/${branch}`, 'HEAD'], { encoding: 'utf8', stdio: ['ignore', 'ignore', 'pipe'], env: envDoGit(), timeout: PRAZO_GIT_PADRAO_MS });
+    return { sim: true };
+  } catch (e) {
+    if (e.status === 1) return { sim: false };
+    return { causa: String(e.stderr ?? '').trim().split('\n').at(-1) || e.code || e.message };
+  }
+}
+
+/**
+ * As 3 perguntas da raiz (ver o cabeçalho), na ordem R, P, C. Só lê. `forma` 'avisa' troca as 3 recusas de regra por `aviso_raiz`; não ter comparado recusa nas duas formas.
+ * Devolve os campos a somar à saída (`aviso_plano`, `aviso_raiz`); a recusa leva o `aviso` da config e o `aviso_plano`.
+ */
+function conferirRaiz(c, p, forma) {
+  const { base } = p.config;
+  const campos = {};
+  const recusa = (erro, texto) => new Falha(erro, texto, { ...(p.aviso !== undefined ? { aviso: p.aviso } : {}), ...campos });
+  const naoConferido = (causa) => recusa('plano_nao_conferido', `não consegui conferir em que checkout está o plano da ${c.entrega} (${causa}): nada foi rodado nem gravado; repita (se continuar, resolva antes essa causa)`);
+  const avisos = [];
+  const regra = (erro, texto) => {
+    if (forma !== 'avisa') throw recusa(erro, `${texto}. Nada foi rodado nem gravado`);
+    avisos.push(`${erro}: ${texto}`);
+  };
+  esquecerWorktrees(c.raiz); // processo longo: a repetição não decide pela lista de antes
+  const l = checkoutParaLer(c.raiz, c.entrega);
+  if (l.motivo === 'sem_git') throw naoConferido(l.aviso.replace(/: leio da raiz$/, ''));
+  const cands = secundariosDe(l);
+  const branch = branchDaRaiz(c);
+
+  // R. A base antes: o nome dela pode ter a forma de um id. Branch de task (`wt/…`) de outra entrega também conta: traz o código dela pela metade
+  const id = branch === base ? null : idDaBranch(branch, idPadraoDe(c.raiz));
+  if (id !== null && id !== c.entrega) {
+    regra('raiz_em_outra_entrega', `a raiz ${c.raiz} está na branch ${branch}, da entrega ${id}, e o deploy da ${c.entrega} levaria o código dela junto: em ${c.raiz}, rode \`git switch ${paraShell(base)}\` e repita`);
+  }
+
+  // P. A mesma escolha do `decidir`
+  const d = dirDoPlano(c.raiz, c.entrega);
+  if (d.motivo === 'sem_git' || d.motivo === 'plano_ilegivel') throw naoConferido(d.aviso.replace(/: leio da raiz( principal)?$/, ''));
+  if (d.aviso !== null) campos.aviso_plano = d.aviso;
+  if (d.checkout !== c.raiz) {
+    let dele;
+    try { dele = readFileSync(join(d.dir, 'plano.json'), 'utf8'); } catch (e) { throw naoConferido(`plano.json ilegível em ${d.dir}: ${e.code ?? e.message}`); }
+    if (dele !== p.textoDoPlano) {
+      regra('plano_divergente', `o plano da ${c.entrega} na raiz não é o que o \`decidir\` lê: o de ${d.checkout} é mais novo e diferente; ${saidasDoCheckout(c, cands, branch, base)}`);
+    }
+  }
+
+  // C. Todo checkout secundário da entrega, não só o do plano
+  const fora = [];
+  for (const b of cands) {
+    const r = contidaNaRaiz(c, b.branch);
+    if (r.causa !== undefined) throw recusa('git_falhou', `não consegui conferir se a raiz ${c.raiz} contém a branch ${b.branch} (${r.causa}): nada foi rodado nem gravado; repita`);
+    if (!r.sim) fora.push(b);
+  }
+  if (fora.length > 0) {
+    regra('entrega_fora_da_raiz', `a raiz ${c.raiz} (${branch === null ? 'em HEAD solto' : `na branch ${branch}`}) não contém o código da ${c.entrega} que está em ${fora.map((b) => `${b.caminho} (branch ${b.branch})`).join('; ')}: ${saidasDoCheckout(c, fora, branch, base)}`);
+  }
+  if (avisos.length > 0) campos.aviso_raiz = avisos.join(' | ');
+  return campos;
+}
+
 /** REQ-REG-1: `registro.md` rastreado e igual ao HEAD do checkout da entrega (`checkoutParaLer`, não a pasta do plano); senão `registro_nao_commitado` com o comando que o gera e commita. `soRaiz` (o `executar`): a raiz principal, como antes. */
 function conferirRegistro(c, { soRaiz }) {
   const onde = soRaiz ? c.raiz : comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho;
@@ -283,6 +401,7 @@ function conferirRegistro(c, { soRaiz }) {
   try {
     git(onde, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', caminho);
   } catch {
+    if (soRaiz) recusarRegistroNoSecundario(c, caminho);
     throw falha('não está no git');
   }
   try {
@@ -295,9 +414,10 @@ function conferirRegistro(c, { soRaiz }) {
 /** P3 a P6: pausa, plano, diário, entrega completa e política efetiva. Nada gravado. */
 function preparar(c, agoraMs, { conferirPausa = true, soRaiz = false } = {}) {
   if (conferirPausa && pausado(c)) throw new Falha('pausado', '.harness/PAUSAR presente: nada roda');
-  const { plano, aviso: avisoPlano } = carregarPlano(c, { soRaiz });
+  const { plano, aviso: avisoPlano, texto } = carregarPlano(c, { soRaiz });
   try {
-    return prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano });
+    const p = prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano });
+    return soRaiz ? { ...p, textoDoPlano: texto } : p; // o `executar` compara o texto que já leu, não uma 2ª leitura
   } catch (e) {
     // o aviso do checkout nunca se perde: a recusa de depois do plano (registro, entrega incompleta…) também o leva
     if (e instanceof Falha && avisoPlano !== null) e.extra = { ...e.extra, aviso_plano: avisoPlano };
@@ -612,7 +732,7 @@ const redigir = (texto) => {
   return linhas.map((l, i) => ((l !== '' && oculta[i]) || diario.recusaCanario(l) !== null ? '[redigido]' : l)).join('\n');
 };
 
-/** `executar` em processo. `opts`: `{ entrega, sessao, agoraMs, append }`. Devolve a saída; nunca lança. */
+/** `executar` em processo. `opts`: `{ entrega, sessao, agoraMs, append, formaDaRaiz }` (a última só em processo: o CLI não a aceita). Devolve a saída; nunca lança. */
 export async function executarEntrega(cwd, opts = {}) {
   let lock = null;
   try {
@@ -628,7 +748,13 @@ export async function executarEntrega(cwd, opts = {}) {
     if (decisao.tipo !== 'subir') {
       return { ok: false, erro: 'nao_subiu', mensagem: `a decisão é "${decisao.tipo}", não "subir": nada foi rodado nem gravado`, decisao, ...base };
     }
-    return { ...(await subir(c, p, opts, decisao)), ...base };
+    const daRaiz = conferirRaiz(c, p, opts.formaDaRaiz ?? FORMA_DA_RAIZ);
+    try {
+      return { ...(await subir(c, p, opts, decisao)), ...base, ...daRaiz };
+    } catch (e) {
+      if (e instanceof Falha) e.extra = { ...e.extra, ...daRaiz }; // o aviso não se perde na recusa de antes do deploy
+      throw e;
+    }
   } catch (e) {
     return aSaida(e);
   } finally {

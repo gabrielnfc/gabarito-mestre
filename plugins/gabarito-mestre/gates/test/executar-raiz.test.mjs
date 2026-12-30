@@ -1,0 +1,646 @@
+/**
+ * GM-38 T1 (REQ-ENT-3): o `executar` confere o plano, o código e a raiz antes do deploy. Um teste por linha da tabela "Cenas da T1" do plano da GM-38 (o número no nome),
+ * pelo script real, com git real em repositório descartável e um deploy de mentira que grava um arquivo-prova. Em toda recusa: o arquivo-prova não existe, o diário fica igual
+ * (byte a byte) e o lock não fica. O comando que a mensagem manda rodar é tirado dela e rodado num shell, na raiz, até a repetição rodar.
+ *
+ * MUTAÇÕES: gates/test/mutacoes/gm38-t1.json.
+ */
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { execFileSync, spawnSync } from 'node:child_process';
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import * as diario from '../dist/diario.js';
+import { executarEntrega } from '../scripts/entrega.mjs';
+import { fecharPendenciasNoDiario } from './_adaptador-helpers.mjs';
+
+const GATES = join(dirname(fileURLToPath(import.meta.url)), '..');
+const SCRIPT = join(GATES, 'scripts', 'entrega.mjs');
+const LOOP = join(GATES, 'scripts', 'loop.mjs');
+const ID = 'GM-20';
+const OUTRA = 'GM-21';
+const SEM_PERMISSAO = process.getuid?.() === 0 ? 'root lê tudo' : false;
+
+const GIT_REAL = spawnSync('sh', ['-c', 'command -v git'], { encoding: 'utf8' }).stdout.trim();
+const IDENTIDADE = { GIT_AUTHOR_NAME: 'F', GIT_AUTHOR_EMAIL: 'f@example.invalid', GIT_COMMITTER_NAME: 'F', GIT_COMMITTER_EMAIL: 'f@example.invalid', GIT_CONFIG_GLOBAL: '/dev/null', GIT_CONFIG_NOSYSTEM: '1' };
+const envLimpo = (extra = {}) => {
+  const e = { ...process.env };
+  for (const k of Object.keys(e)) if (/^GIT_/.test(k) || k.startsWith('GABARITO_VAGA') || k === 'CLAUDE_PROJECT_DIR') delete e[k];
+  return { ...e, ...IDENTIDADE, ...extra };
+};
+const g = (dir, ...a) => execFileSync('git', ['-C', dir, ...a], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env: envLimpo() }).trim();
+/** Data de commit: `n` dias depois de 2026-12-01 (o maior é o mais novo). */
+const dia = (n) => new Date(Date.parse('2026-12-01T10:00:00Z') + n * 86_400_000).toISOString().replace(/\.\d+Z$/, 'Z');
+function commitar(dir, arquivos, msg, n = 5) {
+  for (const [rel, texto] of Object.entries(arquivos)) { mkdirSync(dirname(join(dir, rel)), { recursive: true }); writeFileSync(join(dir, rel), texto); }
+  g(dir, 'add', '--', ...Object.keys(arquivos));
+  execFileSync('git', ['-C', dir, 'commit', '-q', '-m', msg], { stdio: ['ignore', 'pipe', 'pipe'], env: envLimpo({ GIT_AUTHOR_DATE: dia(n), GIT_COMMITTER_DATE: dia(n) }) });
+}
+const pasta = (dir, id = ID) => join(dir, '.harness', 'entregas', id);
+const PLANO = `.harness/entregas/${ID}/plano.json`;
+const REGISTRO = `.harness/entregas/${ID}/registro.md`;
+const planoTxt = (tasks, titulo = 'Task') => `${JSON.stringify({ entrega: ID, tasks: tasks.map((id) => ({ id, titulo: `${titulo} ${id}`, deps: [], arquivos: [`src/${id}.txt`] })) }, null, 2)}\n`;
+
+/** Repositório principal na base (com `origin`), num caminho com espaço; o deploy grava `marcas/deploy`. */
+function mundo({ base = 'main', semBase = false, idPadrao } = {}) {
+  const topo = realpathSync(mkdtempSync(join(tmpdir(), 'executar raiz ')));
+  const raiz = join(topo, 'principal');
+  const marcas = join(topo, 'marcas');
+  mkdirSync(raiz); mkdirSync(marcas);
+  g(raiz, 'init', '-q', '-b', base);
+  const arquivos = { 'README.md': 'x\n' };
+  for (const n of ['deploy', 'smoke', 'rollback']) arquivos[`fake/${n}.sh`] = `touch '${marcas}/${n}'\n`;
+  const cmd = (n) => ({ argv: ['bash', join(raiz, 'fake', `${n}.sh`)], timeout_s: 20 });
+  const entrega = { politica: 'continua', autonomia: true, ...(semBase ? {} : { base }), comandos: { deploy: cmd('deploy'), smoke: cmd('smoke'), rollback: cmd('rollback') } };
+  arquivos['harness.config.json'] = JSON.stringify({ entrega, ...(idPadrao ? { fluxo: { idPadrao } } : {}) });
+  commitar(raiz, arquivos, 'inicio', 0);
+  const bare = join(topo, 'origin.git');
+  mkdirSync(bare);
+  g(bare, 'init', '-q', '--bare', '-b', base);
+  g(raiz, 'remote', 'add', 'origin', bare); g(raiz, 'push', '-q', 'origin', base); g(raiz, 'remote', 'set-head', 'origin', base);
+  return { topo, raiz, marcas, base };
+}
+/** Checkout secundário novo, em `enabler/<id>-<sufixo>`, a partir do HEAD da raiz. */
+function secundario(m, sufixo = 'b', id = ID) {
+  const dir = join(m.topo, `sec ${id} ${sufixo}`);
+  g(m.raiz, 'worktree', 'add', '-q', '-b', `enabler/${id}-${sufixo}`, dir);
+  return realpathSync(dir);
+}
+/** O que a entrega commita no checkout dela: plano, registro e código. */
+const daEntrega = (tasks = ['T1']) => ({ [PLANO]: planoTxt(tasks), [REGISTRO]: 'registro de fixture\n', 'src/T1.txt': 'codigo da entrega\n' });
+const juntar = (m, branch) => g(m.raiz, 'merge', '-q', '--no-ff', '--no-edit', branch);
+
+const ev = (m, tipo, dados) => { const r = diario.append(pasta(m.raiz), 'loop', { ts: new Date().toISOString(), autor: 't', sessao: 'loop', agente: 'orquestrador', tipo, dados }); assert.ok(r.ok && r.gravado === 'evento', `${tipo}: ${JSON.stringify(r)}`); };
+/** Diário na raiz com as `tasks` integradas; `fechar`: pendências fechadas sob esse plano e homologação verde (a decisão vira `subir`). */
+function diarioDe(m, tasks = ['T1'], { fechar = true, homolog = true } = {}) {
+  for (const task of tasks) {
+    ev(m, 'task.iniciada', { task, papel: 'implementador' });
+    ev(m, 'task.concluida', { task, sha: 'a'.repeat(40) });
+    ev(m, 'review.veredito', { task, veredito: 'APROVADO', rodada: 1, blocker: 0, major: 0 });
+    ev(m, 'task.integrada', { task, sha: 'b'.repeat(40) });
+  }
+  if (fechar) fecharPendenciasNoDiario(pasta(m.raiz), JSON.parse(planoTxt(tasks)));
+  if (homolog) ev(m, 'ci.resultado', { verde: true, alvo: 'homolog' });
+}
+/** A cena comum: a entrega num secundário, mesclada na base, e o diário pronto. */
+function mesclada(opcoes) {
+  const m = mundo(opcoes);
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  juntar(m, `enabler/${ID}-b`);
+  diarioDe(m);
+  return { m, b };
+}
+/** A entrega num secundário e a raiz na base com plano e registro iguais, copiados à mão (sem o código). */
+function semMerge(opcoes) {
+  const m = mundo(opcoes);
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']), [REGISTRO]: 'registro de fixture\n' }, 'plano e registro copiados');
+  diarioDe(m);
+  return { m, b };
+}
+
+function cli(cmd, cwd, { env = {}, extra = [] } = {}) {
+  const r = spawnSync(process.execPath, [SCRIPT, cmd, '--entrega', ID, ...extra], { cwd, encoding: 'utf8', timeout: 60_000, env: envLimpo(env) });
+  const linhas = r.stdout.split('\n').filter(Boolean);
+  assert.equal(linhas.length, 1, `uma linha JSON esperada: ${JSON.stringify(r.stdout)} (stderr ${r.stderr})`);
+  return { rc: r.status, ...JSON.parse(linhas[0]) };
+}
+const deployRodou = (m) => existsSync(join(m.marcas, 'deploy'));
+const bytesDoDiario = (m) => readdirSync(pasta(m.raiz)).filter((n) => n.startsWith('events.') || n === 'entrega.ancora').sort().map((n) => `${n}\n${readFileSync(join(pasta(m.raiz), n), 'utf8')}`).join('');
+/** Recusa `erro` sem efeito nenhum; devolve a saída. */
+function recusa(m, erro, { cwd = m.raiz, env } = {}) {
+  const antes = bytesDoDiario(m);
+  const r = cli('executar', cwd, { env });
+  assert.equal(r.ok, false, JSON.stringify(r));
+  assert.equal(r.erro, erro, JSON.stringify(r));
+  assert.equal(r.rc, 1);
+  semEfeito(m, antes);
+  return r;
+}
+function semEfeito(m, antes) {
+  assert.equal(deployRodou(m), false, 'o deploy não rodou');
+  assert.equal(bytesDoDiario(m), antes, 'o diário não ganhou evento');
+  assert.equal(existsSync(join(pasta(m.raiz), 'entrega.lock')), false, 'nenhum lock ficou');
+}
+/** Roda até o fim; sem `aviso_plano` nem `aviso_raiz`, com os campos de antes desta task. */
+function roda(m, { cwd = m.raiz, env, avisoPlano } = {}) {
+  const r = cli('executar', cwd, { env });
+  assert.equal(r.ok, true, JSON.stringify(r));
+  assert.equal(r.rc, 0);
+  assert.equal(deployRodou(m), true, 'o deploy rodou');
+  assert.equal(diario.ler(pasta(m.raiz)).at(-1).tipo, 'entrega.fim');
+  if (avisoPlano === undefined) assert.equal('aviso_plano' in r, false, JSON.stringify(r)); else assert.match(r.aviso_plano, avisoPlano);
+  assert.equal('aviso_raiz' in r, false, JSON.stringify(r));
+  assert.deepEqual(r.etapas.map((e) => [e.etapa, e.ok]), [['deploy', true], ['smoke', true]]);
+  assert.equal(r.decisao.tipo, 'subir');
+  return r;
+}
+const CORTE = '; se a entrega já entrou por squash';
+const saidaDoMerge = (msg) => { assert.ok(msg.includes(CORTE), msg); return msg.slice(0, msg.indexOf(CORTE)); };
+const saidaDeRemover = (msg) => { assert.ok(msg.includes(CORTE), msg); return msg.slice(msg.indexOf(CORTE)); };
+const comandosDe = (texto) => [...texto.matchAll(/`((?:git|loop\.mjs) [^`]+)`/g)].map((x) => x[1]);
+/** Roda no shell, na raiz e na ordem, os comandos que o trecho da mensagem manda; devolve a lista. */
+function obedecer(m, texto) {
+  const cmds = comandosDe(texto);
+  assert.ok(cmds.length > 0, `a mensagem manda rodar algo: ${texto}`);
+  for (const c of cmds) {
+    const linha = c.startsWith('loop.mjs ') ? `"${process.execPath}" "${LOOP}" ${c.slice('loop.mjs '.length)}` : c;
+    const r = spawnSync('sh', ['-c', linha], { cwd: m.raiz, encoding: 'utf8', env: envLimpo({ GIT_MERGE_AUTOEDIT: 'no' }) });
+    assert.equal(r.status, 0, `${c}: ${r.stdout}${r.stderr}`);
+  }
+  return cmds;
+}
+/** `git` de mentira na frente do PATH: `corpo` é o `case` por argumento (`$n` = quantas vezes o argumento já veio, contando esta); `usos(s)` conta as vezes que o braço agiu. */
+function gitFalso(arg, corpo) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'executar-git-')));
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\nfor a in "$@"; do if [ "$a" = "${arg}" ]; then\necho x >> "${dir}/vezes"\nn=$(wc -l < "${dir}/vezes")\n${corpo}\nfi; done\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(dir, 'git'), 0o755);
+  return { env: { PATH: `${dir}:${process.env.PATH}` }, usos: () => (existsSync(join(dir, 'vezes')) ? readFileSync(join(dir, 'vezes'), 'utf8').trim().split('\n').length : 0) };
+}
+
+// ───────────── a tabela ─────────────
+
+/** Os campos da saída da 2.9.1 quando o deploy sobe (mais o `rc`, que o teste soma). */
+const CAMPOS_DE_ANTES = ['bloqueia', 'decisao', 'etapas', 'ok', 'proxima', 'rc', 'relatorio', 'resultado', 'sha', 'systemMessage'];
+
+test('cena-1: raiz na branch da entrega ⇒ roda, com a saída de antes', () => {
+  const m = mundo();
+  g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`);
+  commitar(m.raiz, daEntrega(), 'entrega');
+  diarioDe(m);
+  const r = roda(m);
+  assert.deepEqual(Object.keys(r).sort(), CAMPOS_DE_ANTES);
+});
+
+test('cena-1-com-outro-checkout: o principal carrega a entrega e um 2º checkout dela, fora da raiz, também ⇒ roda: a entrega está no principal', () => {
+  const m = mundo();
+  const c = secundario(m, 'exp');
+  commitar(c, { 'src/exp.txt': 'x\n' }, 'experimento');
+  g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`);
+  commitar(m.raiz, daEntrega(), 'entrega');
+  diarioDe(m);
+  roda(m);
+});
+
+test('cena-2: raiz na base, merge feito, sem checkout da entrega ⇒ roda', () => {
+  const { m, b } = mesclada();
+  g(m.raiz, 'worktree', 'remove', b);
+  roda(m);
+});
+
+test('cena-3: raiz na base, merge feito, 1 secundário com o plano igual ⇒ roda, da raiz e de dentro do secundário', () => {
+  for (const deB of [false, true]) {
+    const { m, b } = mesclada();
+    roda(m, { cwd: deB ? b : m.raiz });
+  }
+});
+
+test('cena-4 (issue-deploy-plano-velho, receita A): pendência fechada sob o plano velho e task nova commitada no checkout ⇒ plano_divergente; feito o merge que a mensagem manda, o executar recusa como o decidir', () => {
+  const { m, b } = mesclada();
+  commitar(b, { [PLANO]: planoTxt(['T1', 'TB2']) }, 'task nova', 9);
+  assert.equal(cli('decidir', b).erro, 'entrega_incompleta', 'o decidir vê a task nova');
+  const r = recusa(m, 'plano_divergente');
+  assert.ok(r.mensagem.includes(b), r.mensagem);
+  assert.match(r.mensagem, /Nada foi rodado nem gravado/);
+  assert.deepEqual(obedecer(m, saidaDoMerge(r.mensagem)), [`git merge enabler/${ID}-b`]);
+  recusa(m, 'entrega_incompleta');
+});
+
+test('cena-4-mesmo-tamanho: plano divergente com o mesmo número de bytes ⇒ plano_divergente: compara o conteúdo, não o tamanho', () => {
+  const { m, b } = mesclada();
+  const [velho, novo] = [planoTxt(['T1']), planoTxt(['T1'], 'Tusk')];
+  assert.equal(velho.length, novo.length);
+  commitar(b, { [PLANO]: novo }, 'troca de 1 letra', 9);
+  recusa(m, 'plano_divergente');
+});
+
+test('cena-4-remover: o checkout com o plano mais novo que não será mesclado: removido como a mensagem manda, a repetição roda', () => {
+  const { m, b } = mesclada();
+  commitar(b, { [PLANO]: planoTxt(['T1', 'TB2']) }, 'experimento', 9);
+  assert.deepEqual(obedecer(m, saidaDeRemover(recusa(m, 'plano_divergente').mensagem)), [`git worktree remove '${b}'`]);
+  roda(m);
+});
+
+test('cena-5 (receita A2): a mesma, com a pendência aberta ⇒ os dois recusam como antes', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  juntar(m, `enabler/${ID}-b`);
+  diarioDe(m, ['T1'], { fechar: false });
+  commitar(b, { [PLANO]: planoTxt(['T1', 'TB2']) }, 'task nova', 9);
+  assert.equal(cli('decidir', b).erro, 'entrega_incompleta');
+  recusa(m, 'entrega_incompleta');
+});
+
+test('cena-6 (receita B): plano só no secundário ⇒ plano_ausente, como antes', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  diarioDe(m);
+  assert.ok(recusa(m, 'plano_ausente').mensagem.includes(b));
+});
+
+test('cena-7: a raiz com o plano MAIS NOVO e o secundário atrasado, contido ⇒ roda, sem aviso', () => {
+  const { m } = mesclada();
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1'], 'Título novo') }, 'plano mais novo', 9);
+  roda(m);
+});
+
+test('cena-8: a raiz na branch de outra entrega, que não contém esta ⇒ raiz_em_outra_entrega (R antes de C): manda ir à base e nunca fazer merge ali; na base, a repetição roda', () => {
+  const m = mundo();
+  g(m.raiz, 'branch', `feat/${OUTRA}-x`);
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  juntar(m, `enabler/${ID}-b`);
+  g(m.raiz, 'switch', '-q', `feat/${OUTRA}-x`);
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']), [REGISTRO]: 'registro de fixture\n', 'src/outra.txt': 'pela metade\n' }, 'outra');
+  diarioDe(m);
+  const r = recusa(m, 'raiz_em_outra_entrega');
+  assert.ok(r.mensagem.includes(`feat/${OUTRA}-x`), r.mensagem);
+  assert.ok(r.mensagem.includes(`da entrega ${OUTRA}`), r.mensagem);
+  assert.doesNotMatch(r.mensagem, /git merge/);
+  assert.deepEqual(obedecer(m, r.mensagem), ['git switch main']);
+  roda(m);
+});
+
+test('cena-9: a raiz em HEAD solto na ponta da base, com o merge ⇒ roda', () => {
+  const { m } = mesclada();
+  g(m.raiz, 'switch', '-q', '--detach');
+  roda(m);
+});
+
+test('cena-10 (issue-deploy-sem-o-codigo): a raiz em HEAD solto de outro commit ⇒ entrega_fora_da_raiz; a saída vai à base antes do merge, e a repetição roda', () => {
+  const { m, b } = semMerge();
+  g(m.raiz, 'switch', '-q', '--detach');
+  const r = recusa(m, 'entrega_fora_da_raiz');
+  assert.ok(r.mensagem.includes(b), r.mensagem);
+  assert.match(r.mensagem, /em HEAD solto/);
+  assert.deepEqual(obedecer(m, saidaDoMerge(r.mensagem)), ['git switch main', `git merge enabler/${ID}-b`]);
+  assert.equal(g(m.raiz, 'rev-parse', '--abbrev-ref', 'HEAD'), 'main', 'o merge entrou na base');
+  roda(m);
+});
+
+test('cena-10-branch-sem-id: a raiz em branch sem id, sem o código ⇒ entrega_fora_da_raiz, também mandando ir à base antes', () => {
+  const { m } = semMerge();
+  g(m.raiz, 'switch', '-q', '-c', 'ajuste');
+  const r = recusa(m, 'entrega_fora_da_raiz');
+  assert.match(r.mensagem, /na branch ajuste/);
+  assert.deepEqual(comandosDe(saidaDoMerge(r.mensagem)), ['git switch main', `git merge enabler/${ID}-b`]);
+});
+
+test('cena-11 (issue-deploy-sem-o-codigo): a raiz na base sem o merge ⇒ entrega_fora_da_raiz com as 2 saídas; feito o merge, roda', () => {
+  const { m, b } = semMerge();
+  const r = recusa(m, 'entrega_fora_da_raiz');
+  assert.match(r.mensagem, /na branch main/);
+  assert.match(r.mensagem, /Nada foi rodado nem gravado/);
+  assert.deepEqual(comandosDe(saidaDeRemover(r.mensagem)), [`git worktree remove '${b}'`]);
+  assert.deepEqual(obedecer(m, saidaDoMerge(r.mensagem)), [`git merge enabler/${ID}-b`], 'na base não manda ir à base');
+  assert.equal(readFileSync(join(m.raiz, 'src', 'T1.txt'), 'utf8'), 'codigo da entrega\n');
+  roda(m);
+});
+
+test('cena-11-nome-com-aspas: branch com caractere do shell ⇒ o comando da mensagem roda como está', () => {
+  const m = mundo();
+  const dir = join(m.topo, "sec d'agua $HOME");
+  const branch = `enabler/${ID}-d'agua$(x)`;
+  g(m.raiz, 'worktree', 'add', '-q', '-b', branch, dir);
+  commitar(dir, daEntrega(), 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']), [REGISTRO]: 'registro de fixture\n' }, 'copiados');
+  diarioDe(m);
+  const { mensagem } = recusa(m, 'entrega_fora_da_raiz');
+  obedecer(m, saidaDoMerge(mensagem));
+  obedecer(m, saidaDeRemover(mensagem));
+  assert.equal(existsSync(dir), false);
+  roda(m);
+});
+
+const FORMAS_DE_JUNTAR = {
+  squash: (m) => { g(m.raiz, 'merge', '-q', '--squash', `enabler/${ID}-b`); g(m.raiz, 'commit', '-q', '-m', 'squash'); },
+  'rebase-merge': (m) => {
+    g(m.raiz, 'switch', '-q', '-c', 'temporaria', `enabler/${ID}-b`); g(m.raiz, 'rebase', '-q', 'main');
+    g(m.raiz, 'switch', '-q', 'main'); g(m.raiz, 'merge', '-q', '--ff-only', 'temporaria');
+  },
+  'cherry-pick': (m) => g(m.raiz, 'cherry-pick', `enabler/${ID}-b`),
+};
+for (const [nome, junta] of Object.entries(FORMAS_DE_JUNTAR)) {
+  test(`cena-12-${nome} (outras-formas-de-juntar): entrega juntada por ${nome}, checkout aberto ⇒ entrega_fora_da_raiz; removido o checkout, a repetição roda`, () => {
+    const m = mundo();
+    const b = secundario(m);
+    commitar(b, daEntrega(), 'entrega');
+    commitar(m.raiz, { 'outro.txt': 'a base andou\n' }, 'base anda');
+    junta(m);
+    diarioDe(m);
+    const r = recusa(m, 'entrega_fora_da_raiz');
+    assert.deepEqual(obedecer(m, saidaDeRemover(r.mensagem)), [`git worktree remove '${b}'`]);
+    roda(m);
+  });
+}
+
+test('cena-12b (outras-formas-de-juntar): merge feito e um 2º checkout da entrega que não será mesclado ⇒ entrega_fora_da_raiz só com ele; removido, a repetição roda', () => {
+  const { m, b } = mesclada();
+  const c = secundario(m, 'exp');
+  commitar(c, { 'src/exp.txt': 'x\n' }, 'experimento');
+  const r = recusa(m, 'entrega_fora_da_raiz');
+  assert.ok(r.mensagem.includes(c), r.mensagem);
+  assert.equal(r.mensagem.includes(b), false, `o contido não é citado: ${r.mensagem}`);
+  assert.match(r.aviso_plano, /2 checkouts/, 'o aviso não se perde na recusa');
+  assert.deepEqual(obedecer(m, saidaDeRemover(r.mensagem)), [`git worktree remove '${c}'`]);
+  roda(m);
+});
+
+test('cena-13 (executar-dois-checkouts): 2 secundários, os dois contidos ⇒ roda com aviso_plano', () => {
+  const { m } = mesclada();
+  secundario(m, 'c');
+  roda(m, { avisoPlano: /2 checkouts/ });
+});
+
+test('cena-14 (executar-dois-checkouts): 2 secundários, 1 não contido, o 1º ou o 2º da lista ⇒ entrega_fora_da_raiz dizendo qual; os 2 fora ⇒ cita os 2', () => {
+  for (const fora of [['b'], ['c'], ['b', 'c']]) {
+    const { m, b } = mesclada();
+    const checkouts = { b, c: secundario(m, 'c') };
+    for (const s of fora) commitar(checkouts[s], { [`src/${s}.txt`]: 'x\n' }, `mais em ${s}`);
+    const { mensagem } = recusa(m, 'entrega_fora_da_raiz');
+    for (const [s, dir] of Object.entries(checkouts)) assert.equal(mensagem.includes(dir), fora.includes(s), `${s} em ${fora}: ${mensagem}`);
+    assert.deepEqual(obedecer(m, saidaDoMerge(mensagem)), fora.map((s) => `git merge enabler/${ID}-${s}`));
+    roda(m, { avisoPlano: /2 checkouts/ });
+  }
+});
+
+test('cena-15 (executar-nao-comparou-nao-roda): a lista de checkouts acima do prazo, ou que falha, ou o config de origin não lido ⇒ plano_nao_conferido, que manda repetir; repetido, roda', () => {
+  const casos = {
+    'lista parada': [gitFalso('worktree', 'exec sleep 30'), /ETIMEDOUT/],
+    'lista que falha': [gitFalso('worktree', 'exit 1'), /worktree list falhou/],
+    // a 1ª leitura do config é a da política; a 2ª, a da conferência
+    'config não lido': [gitFalso('for-each-ref', '[ "$n" -ge 2 ] && exit 1'), /git não leu/],
+  };
+  for (const [nome, [falso, causa]] of Object.entries(casos)) {
+    const { m } = mesclada();
+    const r = recusa(m, 'plano_nao_conferido', { env: falso.env });
+    assert.ok(falso.usos() >= (nome === 'config não lido' ? 2 : 1), `${nome}: o git de mentira agiu`);
+    assert.match(r.mensagem, causa, nome);
+    assert.match(r.mensagem, /nada foi rodado nem gravado; repita/, nome);
+    assert.doesNotMatch(r.mensagem, /leio da raiz/, `${nome}: não diz que leu o que recusou`);
+    roda(m);
+  }
+});
+
+test('cena-16 (executar-nao-comparou-nao-roda): plano.json do secundário ilegível ⇒ plano_nao_conferido com o caminho; também se ele deixa de abrir no meio da conferência', { skip: SEM_PERMISSAO }, () => {
+  const { m, b } = mesclada();
+  chmodSync(join(b, PLANO), 0o000);
+  const r = recusa(m, 'plano_nao_conferido');
+  assert.ok(r.mensagem.includes(join(b, PLANO)), r.mensagem);
+  assert.match(r.mensagem, /repita/);
+  assert.doesNotMatch(r.mensagem, /leio da raiz/);
+  chmodSync(join(b, PLANO), 0o644);
+  roda(m);
+  // o plano do secundário é o mais novo (o `log` o data) e fecha antes da comparação
+  const { m: m2, b: b2 } = mesclada();
+  commitar(b2, { [PLANO]: planoTxt(['T1', 'TB2']) }, 'task nova', 9);
+  const falso = gitFalso('log', `chmod 000 '${join(b2, PLANO)}'`);
+  const r2 = recusa(m2, 'plano_nao_conferido', { env: falso.env });
+  assert.ok(falso.usos() >= 1);
+  assert.match(r2.mensagem, /EACCES/);
+});
+
+test('cena-17 (executar-nao-comparou-nao-roda): o merge-base que falha ou não responde ⇒ git_falhou, que manda repetir; repetido, roda', () => {
+  for (const [corpo, causa] of [['echo "fatal: quebrou" >&2; exit 128', /fatal: quebrou/], ['exec sleep 30', /ETIMEDOUT/]]) {
+    const { m } = mesclada();
+    secundario(m, 'c');
+    const falso = gitFalso('merge-base', corpo);
+    const r = recusa(m, 'git_falhou', { env: falso.env });
+    assert.equal(falso.usos(), 1);
+    assert.match(r.mensagem, causa);
+    assert.match(r.mensagem, /nada foi rodado nem gravado; repita/);
+    assert.match(r.aviso_plano, /2 checkouts/);
+    roda(m, { avisoPlano: /2 checkouts/ });
+  }
+});
+
+test('cena-18: o plano do secundário mudado e sem commit (empate) ⇒ roda com aviso_plano: é o que o decidir lê (limite declarado)', () => {
+  const { m, b } = mesclada();
+  writeFileSync(join(b, PLANO), planoTxt(['T1', 'TB2']));
+  assert.equal(cli('decidir', b).decisao.tipo, 'subir', 'o decidir lê o da raiz');
+  roda(m, { avisoPlano: /tem mudança sem commit/ });
+});
+
+test('cena-19 (registro-no-secundario-diz-o-que-fazer): registro.md commitado só no secundário ⇒ registro_nao_commitado cita o checkout e manda trazer a branch à raiz; feito, a repetição roda', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano copiado');
+  diarioDe(m);
+  const r = recusa(m, 'registro_nao_commitado');
+  assert.ok(r.mensagem.includes(b), r.mensagem);
+  assert.match(r.mensagem, /traga a branch à raiz/);
+  assert.doesNotMatch(r.mensagem, /loop\.mjs registro/, 'gerar de novo commitaria no secundário, em círculo');
+  assert.deepEqual(obedecer(m, r.mensagem), [`git merge enabler/${ID}-b`]);
+  roda(m);
+});
+
+test('cena-19-fora-da-base: a raiz fora da base ⇒ a mensagem do registro manda ir à base antes do merge', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  g(m.raiz, 'switch', '-q', '-c', `feat/${OUTRA}-x`);
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano copiado');
+  diarioDe(m);
+  assert.deepEqual(obedecer(m, recusa(m, 'registro_nao_commitado').mensagem), ['git switch main', `git merge enabler/${ID}-b`]);
+  roda(m);
+});
+
+test('cena-19-sem-registro-em-lugar-nenhum: a mensagem manda gerar e depois trazer a branch; seguida ao pé da letra, a repetição roda', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, { [PLANO]: planoTxt(['T1']), 'src/T1.txt': 'codigo da entrega\n' }, 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano copiado');
+  diarioDe(m);
+  const r = recusa(m, 'registro_nao_commitado');
+  assert.ok(r.mensagem.includes(b), r.mensagem);
+  assert.deepEqual(obedecer(m, r.mensagem), [`loop.mjs registro --entrega ${ID}`, `git merge enabler/${ID}-b`]);
+  roda(m);
+});
+
+test('cena-19-dois-checkouts: 2 secundários e o registro em só 1 ⇒ a mensagem cita e traz só esse', () => {
+  const m = mundo();
+  const b = secundario(m);
+  const c = secundario(m, 'c');
+  commitar(c, daEntrega(), 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano copiado');
+  diarioDe(m);
+  const { mensagem } = recusa(m, 'registro_nao_commitado');
+  assert.equal(mensagem.includes(b), false, mensagem);
+  assert.deepEqual(obedecer(m, mensagem), [`git merge enabler/${ID}-c`]);
+  roda(m, { avisoPlano: /2 checkouts/ });
+});
+
+test('cena-19-mensagem-de-antes: com a entrega no principal, ou sem checkout, ou com o registro da raiz mudado sem commit, a mensagem é a de antes, byte a byte', () => {
+  const antes = (porque) => `${REGISTRO} ${porque}: rode \`loop.mjs registro --entrega ${ID}\` (gera e commita só ele); a entrega não sobe sem o registro no HEAD`;
+  for (const noPrincipal of [true, false]) {
+    const m = mundo();
+    if (noPrincipal) g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`);
+    commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano');
+    diarioDe(m);
+    assert.equal(recusa(m, 'registro_nao_commitado').mensagem, antes('não está no git'));
+  }
+  const { m } = mesclada();
+  writeFileSync(join(m.raiz, REGISTRO), 'mudou\n');
+  assert.equal(recusa(m, 'registro_nao_commitado').mensagem, antes('tem mudança sem commit'));
+});
+
+test('cena-20 (executar-contido-roda): raiz em branch sem id ou em HEAD solto, sem checkout da entrega ⇒ roda (limite declarado)', () => {
+  for (const args of [['-c', 'ajuste-rapido'], ['--detach']]) {
+    const { m, b } = mesclada();
+    g(m.raiz, 'worktree', 'remove', b);
+    g(m.raiz, 'switch', '-q', ...args);
+    roda(m);
+  }
+});
+
+/** A mesclada na base e a raiz na branch da B, que nasceu dela e tem código pela metade. */
+function raizNaOutra({ comCheckout, branch = `feat/${OUTRA}-x` }) {
+  const { m, b } = mesclada();
+  if (!comCheckout) g(m.raiz, 'worktree', 'remove', b);
+  g(m.raiz, 'switch', '-q', '-c', branch);
+  commitar(m.raiz, { 'src/outra.txt': 'pela metade\n' }, 'outra');
+  return m;
+}
+for (const [cena, comCheckout] of [['21', true], ['22', false]]) {
+  test(`cena-${cena} (issue-deploy-raiz-de-outra): A mesclada, raiz na branch da B que a contém, ${comCheckout ? 'com' : 'sem'} checkout da A ⇒ raiz_em_outra_entrega; na base, a repetição roda sem o código da B`, () => {
+    const m = raizNaOutra({ comCheckout });
+    const r = recusa(m, 'raiz_em_outra_entrega');
+    assert.ok(r.mensagem.includes(`feat/${OUTRA}-x`), r.mensagem);
+    assert.deepEqual(obedecer(m, r.mensagem), ['git switch main']);
+    assert.equal(existsSync(join(m.raiz, 'src', 'outra.txt')), false);
+    roda(m);
+  });
+}
+
+test('cena-21-branch-de-task: raiz na branch de task da B (wt/) ⇒ raiz_em_outra_entrega; na de task da própria entrega, contida, roda', () => {
+  recusa(raizNaOutra({ comCheckout: true, branch: `wt/${OUTRA}-T1` }), 'raiz_em_outra_entrega');
+  roda(raizNaOutra({ comCheckout: true, branch: `wt/${ID}-T1` }));
+});
+
+test('cena-21-id-padrao: a forma do id sai do config de origin: com LOJA-<n>, a branch LOJA-9 é de outra entrega e a GM-21 não é', () => {
+  const na = (branch) => {
+    const { m } = mesclada({ idPadrao: 'LOJA-\\d+' });
+    g(m.raiz, 'switch', '-q', '-c', branch);
+    return m;
+  };
+  recusa(na('feat/LOJA-9-x'), 'raiz_em_outra_entrega');
+  roda(na(`feat/${OUTRA}-x`));
+});
+
+test('cena-23: a base com forma de id (RELEASE-2026) não é outra entrega ⇒ roda, com e sem checkout', () => {
+  for (const comCheckout of [true, false]) {
+    const { m, b } = mesclada({ base: 'RELEASE-2026' });
+    if (!comCheckout) g(m.raiz, 'worktree', 'remove', b);
+    roda(m);
+  }
+});
+
+test('cena-24 (so-quando-vai-subir): entrega já entregue, com squash e checkout aberto, ou com a raiz na branch de outra ⇒ responde entregue, sem recusa nem campo novo', () => {
+  const cenas = {
+    8: (m) => { g(m.raiz, 'switch', '-q', '-c', `feat/${OUTRA}-x`); commitar(m.raiz, { 'src/outra.txt': 'x\n' }, 'outra'); },
+    12: (m, b) => commitar(b, { 'src/mais.txt': 'x\n' }, 'fora da raiz'),
+    plano: (m, b) => commitar(b, { [PLANO]: planoTxt(['T1'], 'Outro') }, 'plano novo', 9),
+  };
+  for (const [nome, montar] of Object.entries(cenas)) {
+    const { m, b } = mesclada();
+    roda(m);
+    montar(m, b);
+    const antes = bytesDoDiario(m);
+    const r = cli('executar', m.raiz);
+    assert.equal(r.ok, true, `${nome}: ${JSON.stringify(r)}`);
+    assert.equal(r.decisao.tipo, 'entregue', nome);
+    assert.equal('aviso_raiz' in r || 'aviso_plano' in r, false, nome);
+    assert.equal(bytesDoDiario(m), antes);
+  }
+});
+
+test('nao-subiu-como-antes (so-quando-vai-subir): decisão diferente de subir, com a raiz na branch de outra ⇒ nao_subiu', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  juntar(m, `enabler/${ID}-b`);
+  diarioDe(m, ['T1'], { homolog: false });
+  g(m.raiz, 'switch', '-q', '-c', `feat/${OUTRA}-x`);
+  assert.notEqual(recusa(m, 'nao_subiu').decisao.tipo, 'subir');
+});
+
+// ───────────── a outra forma da saída (D4 "não"), em processo ─────────────
+
+/** `executar` em processo, com o ambiente limpo e a forma pedida. */
+async function emProcesso(m, opts = {}, env = {}) {
+  const guardado = { ...process.env };
+  const novo = envLimpo(env);
+  for (const k of Object.keys(process.env)) if (!(k in novo)) delete process.env[k];
+  Object.assign(process.env, novo);
+  try { return await executarEntrega(m.raiz, { entrega: ID, ...opts }); } finally {
+    for (const k of Object.keys(process.env)) if (!(k in guardado)) delete process.env[k];
+    Object.assign(process.env, guardado);
+  }
+}
+
+test('forma-avisa (D4 "não"): em "avisa" as cenas das 3 recusas rodam o deploy, com aviso_raiz dizendo o mesmo que a recusa', async () => {
+  const cenas = {
+    raiz_em_outra_entrega: () => raizNaOutra({ comCheckout: true }),
+    entrega_fora_da_raiz: () => semMerge().m,
+    plano_divergente: () => { const { m, b } = mesclada(); commitar(b, { [PLANO]: planoTxt(['T1', 'TB2']) }, 'task nova', 9); return m; },
+  };
+  for (const [erro, montar] of Object.entries(cenas)) {
+    const m = montar();
+    const dito = recusa(m, erro).mensagem.replace(/\. Nada foi rodado nem gravado$/, '');
+    const r = await emProcesso(m, { formaDaRaiz: 'avisa' });
+    assert.equal(r.ok, true, `${erro}: ${JSON.stringify(r)}`);
+    assert.equal(deployRodou(m), true, erro);
+    assert.ok(r.aviso_raiz.startsWith(`${erro}: ${dito}`), `${erro}: ${r.aviso_raiz}`);
+    assert.doesNotMatch(r.aviso_raiz, /Nada foi rodado/);
+    // plano divergente é também código fora da raiz: os 2 avisos saem
+    assert.equal(/ \| entrega_fora_da_raiz: /.test(r.aviso_raiz), erro === 'plano_divergente', r.aviso_raiz);
+  }
+});
+
+test('forma-avisa-nao-comparou: em "avisa" quem não comparou segue recusando (plano_nao_conferido e git_falhou)', async () => {
+  for (const [arg, erro] of [['worktree', 'plano_nao_conferido'], ['merge-base', 'git_falhou']]) {
+    const { m } = mesclada();
+    const antes = bytesDoDiario(m);
+    const falso = gitFalso(arg, 'exit 3');
+    const r = await emProcesso(m, { formaDaRaiz: 'avisa' }, falso.env);
+    assert.equal(r.erro, erro, JSON.stringify(r));
+    assert.ok(falso.usos() >= 1);
+    semEfeito(m, antes);
+  }
+});
+
+test('forma-so-em-processo: o CLI não aceita a forma, e forma desconhecida recusa', async () => {
+  const m = raizNaOutra({ comCheckout: true });
+  const r = cli('executar', m.raiz, { extra: ['--formaDaRaiz', 'avisa'] });
+  assert.equal(r.erro, 'uso');
+  assert.equal((await emProcesso(m, { formaDaRaiz: 'outra' })).erro, 'raiz_em_outra_entrega');
+  assert.equal(deployRodou(m), false);
+});
+
+test('repeticao-no-mesmo-processo: a repetição relê os checkouts: recusa, checkout removido, roda', async () => {
+  const { m, b } = semMerge();
+  assert.equal((await emProcesso(m)).erro, 'entrega_fora_da_raiz');
+  g(m.raiz, 'worktree', 'remove', b);
+  assert.equal((await emProcesso(m)).ok, true);
+});
+
+test('avisos-nao-se-perdem: a recusa leva o aviso da config; o evento que não grava antes do deploy leva aviso_plano e aviso_raiz', async () => {
+  const { m } = semMerge({ semBase: true });
+  assert.match(recusa(m, 'entrega_fora_da_raiz').aviso, /nenhuma base declarada/);
+  const { m: m2 } = mesclada();
+  const c = secundario(m2, 'c');
+  commitar(c, { 'src/c.txt': 'x\n' }, 'fora');
+  const antes = bytesDoDiario(m2);
+  const r = await emProcesso(m2, { formaDaRaiz: 'avisa', append: () => ({ ok: false, erro: 'injetado' }) });
+  assert.equal(r.erro, 'evento_nao_gravado', JSON.stringify(r));
+  assert.match(r.aviso_plano, /2 checkouts/);
+  assert.match(r.aviso_raiz, /^entrega_fora_da_raiz: /);
+  semEfeito(m2, antes);
+});
