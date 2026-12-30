@@ -24,7 +24,7 @@ import {
   analisarFronteira, codigoPonte, contextoDaDecisao, dadosMedicao, ehMensagemDoDono, ehRevisor, jaParou, lerX, marcaDeProgresso, negaDespacho, pendenciasQueBarram, portaDoPouso, PROMPT_RECUPERACAO, PROMPT_RETOMADA,
   pedidoDeClear, podeLimparSemLoop, PREFIXO_RELOGIO, pousoDaFronteira, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../gates/dist/pouso.js';
-import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, MAX_TENTATIVAS, tentativasDoPouso } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
+import { ESPERA_ENTRE_TENTATIVAS_MS, leiturasDepoisDoClear, limpezaConfirmada, MAX_TENTATIVAS, tentativasDoPouso, ultimoPousoEhDoCli } from '../gates/dist/pouso-pendente.js'; // GM-14 T53: a ÚNICA definição da contagem de tentativas
 import { reciboInvalido, RECIBO_TETO } from '../gates/dist/formas.js'; // GM-33 T24 (REQ-CTX-1): a forma do recibo da 2.8.1 (`reciboInvalido`), válida sem esperar a T23
 import { CONTEXTO_PADRAO, limiteDoContexto, lerContextoDeOrigin } from '../gates/dist/limite-contexto.js'; // GM-26 T7: a regra do limite em tokens e a config `contexto` (a mesma do CLI, do Stop e do painel)
 import { comandoPainel, iniciarPainel, lerBaseDaSessao, marcarAguardando, publicarBase, publicarLeitura, registrarPainel, turnoDoPainel, USO_GABARITO } from './painel.mjs'; // E4 T10: Pane, faixa, atualização e aviso do PAROU (nada do pouso depende dele)
@@ -761,13 +761,14 @@ async function avaliar($, c) {
   // GM-26 T7: a fronteira (veredito, base conhecida, base alta, conversa suja) é da regra única `contextoDaDecisao`: `percent` nulo = nada a pousar por contexto.
   m.consumida = percent === null;
   try {
-    r.acao = proximaAcao(m.plano, m.eventos, {
+    r.sinais = {
       slots: m.slots, percent, x, pausado: m.pausado, vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41: só o pouso lê `vivosPouso` (o `waiting` que já entregou não o prende)
       tokens: m.tokens, tetoTokens: m.tetoTokens, podePousar: true, ...sinaisDaDona(m),
       // T59 (emenda 67, FIEL-14 f): depois do pouso desta fronteira, em X ou acima, o núcleo não prioriza o revisor (impasse com a task `concluida` à espera):
       // 0 vivos ⇒ `pousar`, com vivos ⇒ `esperar`. O mesmo sinal que o Stop e o `loop.mjs proxima` já passam.
       pousoPendente: r.pousoPendente,
-    });
+    };
+    r.acao = proximaAcao(m.plano, m.eventos, r.sinais);
   } catch {
     await avisarDiario($, 'o núcleo do loop falhou');
     return r;
@@ -875,7 +876,9 @@ async function vigiar($) {
   ocupado = true;
   let agendado = false;
   try {
-    agendado = await decidir($, c, await avaliar($, c)); // o `avaliar` arma a próxima vigia enquanto houver pouso pendente
+    const r = await avaliar($, c);
+    r.turnoAberto = turnoEmCurso !== null; // GM-38 T11: só a vigia decide no meio de um turno; o fim de turno decide com ele acabado
+    agendado = await decidir($, c, r); // o `avaliar` arma a próxima vigia enquanto houver pouso pendente
   } finally {
     if (!agendado) ocupado = false;
   }
@@ -884,9 +887,11 @@ async function vigiar($) {
 /**
  * I2 e I3: esta sessão, em X ou acima com 0 vivos, pousa A SI MESMA. As tentativas se contam no diário por fronteira, de qualquer sessão: a 4ª não existe
  * (`loop.parar {sem_pouso}` uma vez); a repetição espera 60 s da anterior (a vigia volta). `true` = um pouso foi agendado.
+ * GM-38 T11 (#241): o pedido do CLI não conta nem espera; o /clear dele sai no fim do turno, nunca pela vigia no meio de um turno aberto (o orquestrador ainda escreve ou pergunta ao dono).
  */
 async function pousarSeguro($, c, r) {
   if (r.eventos === null) return false;
+  if (r.turnoAberto && ultimoPousoEhDoCli(r.eventos)) return false;
   // GM-26 T7: o pouso por conversa (suja ou base alta) conta SÓ os da própria sessão: três conversas de planejamento em dias diferentes não tiram a quarta
   const t = tentativasDoPouso(r.eventos, r.porSessao && r.sessao !== null ? r.sessao : undefined);
   if (t.n >= MAX_TENTATIVAS) { await pousoSemConfirmacao($, c, t.n); return false; } // depois do `loop.parar` o núcleo devolve `aprender` (pendência `parar`): não chega aqui de novo
@@ -967,6 +972,24 @@ async function semPousoPorBaseAlta($, c, r) {
 }
 const textoBaseAltaSemClear = (r) => `pouso: contexto em ${r.percent}% (X=${r.x}%), a conversa seguinte repetiu a base alta (${r.baseAlta.base} tokens, limite ${r.baseAlta.limite}): o mod não limpa de novo e nenhuma task nova sai até reduzir a base ou subir o limite. Não tente de novo: encerre o turno.`;
 
+/**
+ * GM-38 T11 (#241, REQ-POU-1): com a task no teto que a Sombra decide o núcleo responde `parar teto_rodadas`, nunca `pousar`. Com o pouso desta fronteira já pedido e a conversa ainda no limite (`pousoPendente`)
+ * a limpeza acontece, e a pergunta à Sombra volta pelo `proxima` da conversa nova. `false` = segue `pararDoNucleo`, como antes. Pausa, agente vivo e task em voo não chegam aqui: o núcleo responde outra ação antes do teto.
+ * O que o caminho do `pousar` confere em `decidir` ou recebe do núcleo é conferido aqui, na mesma ordem: mensagem do dono aberta na conversa suja (`aprender` antes, mesmo com o `decidido`), "agora não" do dono,
+ * `decidido` ausente e base alta repetida.
+ * O agente que já entregou e segue `waiting` na lista não prende o `pousar`, mas o núcleo responde `esperar` por ele antes do teto (o passo 9 conta `vivos`). Por isso o `esperar` é perguntado de novo só com os agentes
+ * que prendem o pouso (`vivosPouso`). A 2ª resposta só diz se a limpeza cabe: `decidir` segue com a 1ª, e nenhum despacho, `loop.parar` ou aviso de parada sai dela.
+ */
+async function tetoDaSombraPousa($, c, acao, r) {
+  if (!r.pousoPendente || r.turnoAberto) return false;
+  if (r.suja && pendenciasAprendizado(r.mundo.plano, r.eventos).length > 0) return false;
+  if (clearAdiado(r)) return false;
+  const teto = acao.tipo === 'esperar' ? proximaAcao(r.mundo.plano, r.mundo.eventos, { ...r.sinais, vivos: r.sinais.vivosPouso }) : acao;
+  if (!(await sombraDecideNoMod($, c, teto, r.mundo))) return false; // o teto do dono e qualquer outro motivo de `parar` não limpam
+  if (r.exigeDecidida) { await avisarUmaVez($, TEXTO_DECIDIDO); return false; }
+  return r.baseAlta?.situacao !== 'parar' || await baseAltaDeixaPousar($, c, r);
+}
+
 /** A decisão do fim de turno e da vigia, a mesma. `true` quando um pouso foi agendado (o `ocupado` fica preso até ele terminar). */
 async function decidir($, c, r) {
   if (r.porta.acao === 'parar_nao_interativo') {
@@ -988,6 +1011,7 @@ async function decidir($, c, r) {
   if ((acao.tipo === 'pousar' || (acao.tipo === 'aprender' && r.pousarComDono)) && r.baseAlta?.situacao === 'parar' && !(await baseAltaDeixaPousar($, c, r))) return false;
   if (acao.tipo === 'pousar') return await pousarSeguro($, c, r);
   if (acao.tipo === 'aprender' && r.pousarComDono) return await pousarSeguro($, c, r); // T53 (52 c): a conversa do dono não segura o /clear
+  if ((acao.tipo === 'parar' || acao.tipo === 'esperar') && await tetoDaSombraPousa($, c, acao, r)) return await pousarSeguro($, c, r);
   if (acao.tipo === 'parar') await pararDoNucleo($, c, acao, r.mundo);
   return false;
 }

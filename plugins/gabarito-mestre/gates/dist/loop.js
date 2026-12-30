@@ -707,6 +707,8 @@ export function proximaAcao(planoInteiro       , eventos          , sinais      
 export const TRECHO_LINHAS = 10;
 /** Orçamento (REQ-SOM-2, #87, D-G22): tempo ou tokens da task acima de 4,5 vezes o esperado pelo tamanho: mediana das integradas medidas × raiz(arquivos da task ÷ mediana de arquivos dessas integradas). */
 export const FATOR_ORCAMENTO = 4.5;
+/** GM-38 T2 (REQ-SOM-2): silêncio do diário acima disto (estrito) sai do tempo medido das passadas. LIMITE: trabalho real por mais tempo sem nenhum evento da entrega também sai. */
+const VAO_DO_DIARIO_MS = 60 * 60_000;
 /** Liberações da Sombra com `abordagem_nova` que esgotam a task (emenda 22 l.3). */
 export const ABORDAGENS_MAX = 2;
 
@@ -782,8 +784,29 @@ function arquivosDaTask(plano       , id        )         {
 /** Limite do orçamento: `FATOR_ORCAMENTO` × mediana × raiz(arquivos da task ÷ mediana de arquivos das mesmas integradas). Com arquivos iguais a raiz é 1 (limite exato = 4,5 × mediana). */
 const limiteDoOrcamento = (mediana        , arquivos        , medianaDeArquivos        )         => FATOR_ORCAMENTO * mediana * Math.sqrt(arquivos / medianaDeArquivos);
 
-/** Tempo medido da task (ms): soma, em ordem, de cada `task.iniciada` até o 1º `task.concluida` (implementador e correção) ou `review.veredito` (revisor) seguinte; início sem fim não conta. */
-function tempoDaTask(eventos          , task        )         {
+                                          
+
+/**
+ * Vãos do diário da entrega (REQ-SOM-2): trechos de mais de `VAO_DO_DIARIO_MS` entre dois eventos seguidos, de qualquer tipo, na ordem de `ordenar`. Espera e pausa declaradas
+ * não entram. Um `ts` contraditório na sessão pode sobrepor dois vãos: a sobreposição fica só no primeiro, para nenhum minuto ser descontado 2 vezes.
+ */
+function vaosDoDiario(evs          )           {
+  const vaos           = [];
+  for (let i = 1; i < evs.length; i++) {
+    const v = { de: Date.parse(evs[i - 1].ts), ate: Date.parse(evs[i].ts) };
+    if (v.ate - v.de > VAO_DO_DIARIO_MS) vaos.push(v);
+  }
+  vaos.sort((a, b) => a.de - b.de);
+  let coberto = -Infinity;
+  for (const v of vaos) {
+    v.de = Math.max(v.de, coberto);
+    coberto = Math.max(coberto, v.ate);
+  }
+  return vaos;
+}
+
+/** Tempo medido da task (ms): soma, em ordem, de cada `task.iniciada` até o 1º `task.concluida` (implementador e correção) ou `review.veredito` (revisor) seguinte, menos a parte coberta por `vaos`; início sem fim não conta. */
+function tempoDaTask(eventos          , task        , vaos          )         {
   let total = 0;
   let aberto                                       = null;
   for (const e of eventos) {
@@ -791,7 +814,9 @@ function tempoDaTask(eventos          , task        )         {
     if (e.tipo === 'task.iniciada') {
       aberto = { ms: Date.parse(e.ts), fecha: e.dados?.papel === 'revisor' ? 'review.veredito' : 'task.concluida' };
     } else if (aberto !== null && e.tipo === aberto.fecha) {
-      const d = Date.parse(e.ts) - aberto.ms;
+      const de = aberto.ms;
+      const ate = Date.parse(e.ts);
+      const d = vaos.reduce((resto, v) => resto - Math.max(0, Math.min(ate, v.ate) - Math.max(de, v.de)), ate - de);
       if (Number.isFinite(d) && d > 0) total += d;
       aberto = null;
     } else if (e.tipo === 'task.reaberta') aberto = null;
@@ -883,7 +908,7 @@ function sombraRecusou(plano       , evs          , task        )          {
  * Os freios da liberação pela Sombra, a regra ÚNICA do `liberar --origem sombra`, do `proxima` e do lote do dono (emendas 22 l.3 e 24 m.2), puros sobre o diário:
  * (1) `abordagens_esgotadas`: `ABORDAGENS_MAX` liberações da Sombra desta task com `abordagem_nova` (texto não vazio); as do dono não contam nem zeram;
  * (2) `orcamento_estourado` (REQ-SOM-2): tempo da task OU tokens medidos acima de `FATOR_ORCAMENTO` × a mediana das tasks integradas do plano (só as com medida > 0
- * entram) × raiz(arquivos da task ÷ mediana de arquivos dessas mesmas integradas); arquivos são os do plano, no mínimo 1. `semMediana`: nenhuma mediana (nem de tempo nem de tokens) ⇒ sem freio por orçamento e o `proxima` avisa. Diário que não ordena ⇒ sem freio.
+ * entram) × raiz(arquivos da task ÷ mediana de arquivos dessas mesmas integradas); arquivos são os do plano, no mínimo 1. O tempo, na task e nas integradas, é sem os vãos do diário (`vaosDoDiario`). `semMediana`: nenhuma mediana (nem de tempo nem de tokens) ⇒ sem freio por orçamento e o `proxima` avisa. Diário que não ordena ⇒ sem freio.
  */
 export function freioDaLiberacao(plano       , eventos          , task        )                                                          {
   const ord = Array.isArray(eventos) ? ordenar(eventos) : { ok: false          };
@@ -895,7 +920,8 @@ export function freioDaLiberacao(plano       , eventos          , task        ) 
     return !('invalido' in r) && r.estado === 'integrada';
   });
   // REQ-SOM-2: a mediana de arquivos olha SÓ as integradas que entraram na mediana de tempo (e, nos tokens, as da mediana de tokens)
-  const comTempo = integradas.map((id) => ({ id, v: tempoDaTask(evs, id) })).filter((x) => x.v > 0);
+  const vaos = vaosDoDiario(evs);
+  const comTempo = integradas.map((id) => ({ id, v: tempoDaTask(evs, id, vaos) })).filter((x) => x.v > 0);
   const comTokens = integradas.flatMap((id) => { const v = tokensDaTask(evs, id); return v !== null && v > 0 ? [{ id, v }] : []; });
   const medT = medianaDe(comTempo.map((x) => x.v));
   const medK = medianaDe(comTokens.map((x) => x.v));
@@ -920,7 +946,7 @@ export function freioDaLiberacao(plano       , eventos          , task        ) 
     return { freio: { motivo: 'sombra_recusou', resumo: 'a Sombra recusou a liberação e não há veredito, reabertura nem emenda da task depois da recusa' }, semMediana };
   }
   const min = (ms        )         => Math.round((ms / 60_000) * 10) / 10;
-  const tempo = tempoDaTask(evs, task);
+  const tempo = tempoDaTask(evs, task, vaos);
   const fator = String(FATOR_ORCAMENTO).replace('.', ',');
   if (medT !== null && arquivosMedT !== null) {
     const limite = limiteDoOrcamento(medT, arquivos, arquivosMedT);

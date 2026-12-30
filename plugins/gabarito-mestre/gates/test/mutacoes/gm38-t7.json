@@ -1,0 +1,74 @@
+[
+  {
+    "nome": "T7a_a_correcao_volta_a_ler_so_brief_correcao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "de": "? [destino, 'brief:implementador'] : [destino]",
+    "para": "? [destino] : [destino]",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=issue-226-para-destino test/aprendizado.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7b_a_correcao_leva_tambem_brief_revisor",
+    "arquivo": "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "de": "? [destino, 'brief:implementador'] :",
+    "para": "? [destino, 'brief:implementador', 'brief:revisor'] :",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=correcao-sem-repetir test/aprendizado.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7c_regra_com_os_dois_destinos_entra_2_vezes",
+    "arquivo": "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "de": "return v.filter((a) => a.status === 'D' && destinos.some((d) => a.entra_em.includes(d)));",
+    "para": "return v.flatMap((a) => (a.status === 'D' ? destinos.filter((d) => a.entra_em.includes(d)).map(() => a) : []));",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=correcao-sem-repetir test/aprendizado.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7d_o_doctor_avisa_com_todos_os_papeis_vazios",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+    "de": "if (vazios.length === 0 || vazios.length === regras.length) return",
+    "para": "if (vazios.length === 0) return",
+    "teste": "node --test --test-name-pattern=doctor-papel-vazio-calado test/harness-doctor-loop.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7e_a_correcao_perde_as_de_brief_correcao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "de": "? [destino, 'brief:implementador'] :",
+    "para": "? ['brief:implementador'] :",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=issue-226-para-destino test/aprendizado.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7f_todo_destino_leva_as_de_implementador",
+    "arquivo": "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "de": "destino === 'brief:correcao' ?",
+    "para": "destino !== '' ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=correcao-sem-repetir test/aprendizado.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7g_o_m_entra_na_correcao",
+    "arquivo": "plugins/gabarito-mestre/gates/src/aprendizado.ts",
+    "de": "a.status === 'D' && destinos.some",
+    "para": "destinos.some",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=issue-226-para-destino test/aprendizado.test.ts",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7h_o_doctor_nunca_avisa_papel_vazio",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+    "de": "if (vazios.length === 0 || vazios.length === regras.length) return",
+    "para": "if (vazios.length >= 0) return",
+    "teste": "node --test --test-name-pattern=doctor-avisa-papel-vazio test/harness-doctor-loop.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T7i_o_doctor_avisa_com_todos_com_regra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/harness-doctor.mjs",
+    "de": "if (vazios.length === 0 || vazios.length === regras.length) return",
+    "para": "if (vazios.length === regras.length) return",
+    "teste": "node --test --test-name-pattern=doctor-papel-vazio-calado test/harness-doctor-loop.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  }
+]

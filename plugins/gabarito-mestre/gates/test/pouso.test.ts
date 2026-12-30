@@ -13,7 +13,7 @@ import {
   citarTeto, linhaDoTeto, tasksDoNegado, tasksEmVoo, textoPendencia, textoPendenciaNaoVerificada, textoRetomada, tokensDe, vivosDe, vivosParaPouso, lembrarRunning,
 } from '../src/pouso.ts';
 import { contextoDaDecisao, pousoDaFronteira, situacaoDaBaseAlta, VOLTA_DO_CLEAR_PP } from '../src/pouso.ts';
-import { comLimite, lerLeitura, limpezaConfirmada, noTeto, pousoPendente, sessoesDeRetomada, tentativasDoPouso, X_NUNCA, type Leitura, type Medicao } from '../src/pouso-pendente.ts';
+import { comLimite, lerLeitura, limpezaConfirmada, noTeto, pousoPendente, sessoesDeRetomada, tentativasDoPouso, ultimoPousoEhDoCli, X_NUNCA, type Leitura, type Medicao } from '../src/pouso-pendente.ts';
 import { CONTEXTO_PADRAO } from '../src/limite-contexto.ts';
 import { TIPOS_EVENTO } from '../src/formas.ts';
 import { TIPOS_DE_TASK } from '../src/loop.ts';
@@ -1639,5 +1639,421 @@ process.stdout.write(r.stdout);`;
     assert.equal(tentativasDoPouso([veredito(0, 1), retomada('sB', 5, 2), limpa('sB', 8, 3), pouso('sA', 10, 4)]).n, 1, 'retomada e limpa de antes do pouso não valem para ele');
     assert.equal(tentativasDoPouso([...base, retomada('sB', 12, 3), limpa('sB', 20, 4), limpa('sB', 25, 5, 'dono')]).n, 0, 'uma limpa válida basta');
     assert.deepEqual(sessoesDeRetomada([...base, retomada('sB', 12, 3), limpa('sB', 20, 4)]), ['sB'], 'a regra das sessões de retomada não mudou');
+  });
+}
+
+// ───────────────────────────────────────────── GM-38 T11 (REQ-POU-1, #241): a limpeza automática sem espera (C1) nem falha (C3)
+// O mod REAL (`mod/gabarito.mjs` e o dist que ele importa) sobre um host em memória com relógio próprio: curto, para as mutações não rodarem a suíte inteira do mod. Mutações: test/mutacoes/gm38-t11.json.
+import { pendenciasAprendizado } from '../src/pendencias.ts';
+{
+  type Dados = Record<string, unknown>;
+  const PLANO_A = { entrega: 'GM-99', tasks: [{ id: 'a', deps: [] as string[], arquivos: ['a.ts'] }] };
+  const PLANO_AB = { entrega: 'GM-99', tasks: [{ id: 'a', deps: [] as string[], arquivos: ['a.ts'] }, { id: 'b', deps: [] as string[], arquivos: ['b.ts'] }] };
+  const LIGADA = { fonte: 'origin', cfg: { sombra: { libera_teto: true } } };
+  type Opc = { plano?: typeof PLANO_A; origin?: unknown; tokens?: number; percent?: number; depois?: number; agentes?: unknown[]; pausado?: boolean; tetoTokens?: number };
+  let copias = 0;
+  /** Um mundo por teste: módulo novo do mod (a memória dele recomeça), diário em memória e relógio parado que só anda com `avancar`. */
+  async function mundoT11(o: Opc = {}) {
+    const { register } = await import(`${pathToFileURL(join(PLUGIN, 'mod', 'gabarito.mjs')).href}?t11=${copias++}`);
+    const H: Record<string, (...a: unknown[]) => Promise<any>> = {};
+    register((ev: string, a: unknown, b: unknown) => { H[ev] = (b ?? a) as (...a: unknown[]) => Promise<any>; });
+    const plano = o.plano ?? PLANO_A;
+    const evs: Evento[] = [];
+    const est = { agora: Date.UTC(2026, 11, 29, 23, 0, 0), sessao: 'S1', percent: o.percent ?? 60, tokens: o.tokens as number | undefined, clears: 0, agentes: o.agentes ?? [], avisos: [] as string[], gravados: [] as string[] };
+    const add = (tipo: string, dados: Dados, sessao = 'o') => {
+      est.agora += 1000;
+      const seq = 1 + evs.filter((e) => e.sessao === sessao).length;
+      evs.push({ seq, ts: new Date(est.agora).toISOString(), autor: 'a', sessao, agente: 'o', tipo, dados, hash_anterior: null } as Evento);
+      return seq;
+    };
+    const timers: { em: number; fn: () => unknown }[] = [];
+    const store = new Map<string, unknown>();
+    const rodar = (argv: string[], op: { cwd?: string; stdin?: string } = {}) => {
+      const ok = (v: unknown) => ({ exitCode: 0, stdout: JSON.stringify(v), stderr: '' });
+      if (String(argv[2]).startsWith('/*gabarito:origem*/')) return ok({ ok: true, origin: o.origin ?? { fonte: 'nenhuma', cfg: null } });
+      if (String(argv[2]).startsWith('/*gabarito:basealta*/')) { const r = spawnSync(argv[0], argv.slice(1), { input: op.stdin, encoding: 'utf8' }); return { exitCode: r.status, stdout: r.stdout, stderr: r.stderr }; } // a regra REAL
+      if (!argv.includes('--input-type=module')) return { exitCode: 1, stdout: '', stderr: '' };
+      const q = JSON.parse(op.stdin ?? '{}');
+      if (q.op === 'dir') return ok({ ok: true, raiz: '/r', identificada: true, entrega: 'GM-99', dir: '/r/d', plano: true });
+      if (q.op === 'plano') return ok({ ok: true, plano, slots: 3, tetoTokens: o.tetoTokens ?? null });
+      if (q.op === 'ler') return ok({ ok: true, eventos: evs, agora: est.agora });
+      if (q.op === 'donos') return ok({ ok: true, donos: Object.fromEntries(plano.tasks.map((t) => [t.id, 'minha'])), aviso: [] });
+      if (q.op === 'instantaneo') return ok({ ok: true, texto: 'Diário' });
+      if (q.op === 'append') { est.gravados.push(q.ev.tipo); add(q.ev.tipo, q.ev.dados, q.sessao); return ok({ ok: true, gravado: 'evento' }); }
+      return { exitCode: 1, stdout: '', stderr: '' };
+    };
+    const $ = {
+      plugin: { root: PLUGIN },
+      session: { root: async () => '/r', repo: async () => ({ root: '/r' }), id: async () => est.sessao, surfaces: async () => [], usage: async () => ({ context: est.tokens === undefined ? { percent: est.percent } : { window: 1_000_000, tokens: est.tokens, percent: est.tokens / 10_000 } }) },
+      env: { get: async () => undefined },
+      store: { get: async (k: string) => store.get(k), set: async (k: string, v: unknown) => { store.set(k, v); }, delete: async (k: string) => { store.delete(k); }, keys: async () => [...store.keys()] },
+      ui: { toast: async (t: string) => { est.avisos.push(t); }, log: () => {}, status: async () => {}, open: async () => ({}), panes: async () => [], close: async () => {}, notify: async () => ({}) },
+      process: { run: async (argv: string[], op?: { cwd?: string; stdin?: string }) => rodar(argv, op) },
+      fs: { exists: async (p: string) => (p.endsWith('PAUSAR') ? o.pausado === true : p.endsWith('plano.json')), write: async () => {} },
+      clock: { now: async () => est.agora, after: (ms: number, fn: () => unknown) => { timers.push({ em: est.agora + ms, fn }); }, every: () => {} },
+      command: {
+        register: async () => {},
+        run: async ({ command }: { command: string }) => {
+          if (command !== 'clear') return;
+          est.clears += 1; est.sessao += '-n'; est.tokens = undefined; est.percent = o.depois ?? 5;
+        },
+      },
+      prompt: { submit: async () => ({}) },
+      agent: { list: async () => est.agentes },
+    };
+    const assentar = async () => { for (let i = 0; i < 6; i++) await new Promise((r) => setImmediate(r)); };
+    const vencidos = async () => { for (;;) { const i = timers.findIndex((t) => t.em <= est.agora); if (i < 0) return; timers.splice(i, 1)[0].fn(); await assentar(); } };
+    /** o tempo passa sem turno nenhum, de 1 em 1 s: a vigia do mod é um timer */
+    const avancar = async (s: number) => { for (let i = 0; i < s; i++) { est.agora += 1000; await vencidos(); } };
+    let turnos = 0;
+    const abre = async () => { await H['turn.start']($, { turnId: `t${++turnos}`, text: 'x' }, async (e: unknown) => e); };
+    const fecha = async () => { await H['turn.complete']($, { turnId: `t${turnos}`, reason: 'answer', isAborted: false, answer: '' }, async (e: unknown) => e); await assentar(); await vencidos(); };
+    const turno = async () => { await abre(); await fecha(); };
+    const agente = async () => (await H['tool.call']($, { tool: 'Agent', subagent_type: 'gabarito-implementador' }, async () => ({ ok: true })))?.deny as string | undefined;
+    /** fecha as pendências de aprendizado abertas: o que o `aprender` do orquestrador faz */
+    const aprender = () => { for (const p of pendenciasAprendizado(plano as never, evs)) add('aprendizado.nada', { gatilho: { sessao: p.sessao, seq: p.seq }, motivo: 'teste' }, 'apr'); };
+    const pousarNoCli = () => add('sessao.pouso', { percent: null, x: 50, via: 'dono' }, est.sessao);
+    const reprovar = (task: string, rodada: number, papel: string) => {
+      add('task.iniciada', { task, papel }); add('task.concluida', { task, sha: 'x' });
+      add('review.veredito', { task, veredito: 'REPROVADO', rodada, major: 1, blocker: 0 });
+    };
+    await H['session.start']($, { isInteractive: true }, async (e: unknown) => e);
+    return { est, evs, add, turno, abre, fecha, avancar, agente, aprender, pousarNoCli, reprovar, parou: () => evs.filter((e) => e.tipo === 'loop.parar').map((e) => (e.dados as Dados).motivo) };
+  }
+  type Mundo = Awaited<ReturnType<typeof mundoT11>>;
+  /** a task `a` aprovada (há o que fazer: o núcleo pede `pousar`) */
+  const aprovada = async (o: Opc = {}) => {
+    const m = await mundoT11(o);
+    m.add('task.iniciada', { task: 'a', papel: 'implementador' }); m.add('task.concluida', { task: 'a', sha: 'x' });
+    m.add('review.veredito', { task: 'a', veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 });
+    return m;
+  };
+  /** a task `a` no teto de rodadas, a única do plano: o núcleo devolve `parar teto_rodadas`, e `sombra.libera_teto` ligada em origin faz a Sombra decidir */
+  const noTetoDaSombra = async (o: Opc = {}) => {
+    const m = await mundoT11({ origin: LIGADA, ...o });
+    m.reprovar('a', 1, 'implementador'); m.reprovar('a', 2, 'correcao');
+    m.aprender();
+    return m;
+  };
+  /** a conversa suja: 400 mil tokens de 1 milhão, sem base medida */
+  const SUJA = { tokens: 400_000 };
+  const decidido = (m: Mundo) => m.add('conversa.decidida', { nada: true }, m.est.sessao);
+  const mensagemDoDono = (m: Mundo) => m.add('dono.mensagem', { sha256: 'f'.repeat(64), chars: 9 }, 'dono');
+
+  const doCli = (s: number, seq: number, sessao = 'loop') => evT('sessao.pouso', { percent: null, x: 50, via: 'dono' }, sessao, seq, new Date(AGORA + s * 1000).toISOString());
+  const doMod = (s: number, seq: number, sessao = 'sA') => evT('sessao.pouso', { percent: 60, x: 50 }, sessao, seq, new Date(AGORA + s * 1000).toISOString());
+  test('issue-241-c1-conta: o pouso do CLI (`via: dono`) não é tentativa de /clear nem segura a espera; o do mod e a tentativa contam como antes', () => {
+    assert.deepEqual(tentativasDoPouso([doCli(0, 1), doCli(10, 2), doCli(20, 3)]), { n: 0, ultimoMs: null });
+    assert.deepEqual(tentativasDoPouso([doCli(0, 1, 'sA')], 'sA'), { n: 0, ultimoMs: null }, 'também na conta por sessão');
+    assert.deepEqual(tentativasDoPouso([doCli(0, 1), doMod(10, 1), doCli(20, 2)]), { n: 1, ultimoMs: AGORA + 10_000 }, 'a hora é a da tentativa do mod, não a do pedido');
+    assert.deepEqual(tentativasDoPouso([doMod(0, 1), evT('sessao.pouso.tentativa', { n: 2 }, 'sB', 1, new Date(AGORA + 5000).toISOString())]), { n: 2, ultimoMs: AGORA + 5000 });
+    assert.equal(tentativasDoPouso([evT('sessao.pouso', { percent: 60, x: 50, via: 'mod' }, 'sA', 1)]).n, 1, 'só `dono` sai da conta');
+    assert.equal(tentativasDoPouso([{ ...doMod(0, 1), dados: null } as unknown as Evento]).n, 1, 'dados ilegíveis contam: na dúvida, é tentativa');
+    assert.deepEqual([[], [doCli(0, 1)], [doCli(0, 1), doMod(10, 1)], [doMod(0, 1), doCli(10, 1)]].map(ultimoPousoEhDoCli), [false, true, false, true], 'vale o último pouso; sem pouso, não');
+  });
+  for (const vezes of [1, 3]) {
+    test(`issue-241-c1: \`pousar\` do CLI ${vezes} vez(es), acima do limite e 0 agentes ⇒ o /clear sai no fim do turno, sem os 60 s e sem gastar tentativa`, async () => {
+      const m = await aprovada();
+      await m.abre();
+      for (let i = 0; i < vezes; i++) m.pousarNoCli();
+      const antes = m.est.agora;
+      await m.fecha();
+      assert.equal(m.est.clears, 1);
+      assert.ok(m.est.agora - antes < 10_000, 'nenhuma espera');
+      assert.deepEqual(m.est.gravados, ['sessao.pouso', 'sessao.retomada'], 'a 1ª tentativa do mod, não a repetição');
+      assert.deepEqual(m.parou(), []);
+    });
+  }
+  test('issue-241-c1-turno-aberto: o pedido do CLI não limpa no meio do turno (pergunta aberta ao dono): a vigia espera o fim dele, por mais que demore', async () => {
+    const m = await aprovada();
+    await m.abre();
+    m.pousarNoCli();
+    assert.match(String(await m.agente()), /pouso/); // a negação arma a vigia de 30 s
+    await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    await m.fecha();
+    assert.equal(m.est.clears, 1);
+  });
+
+  test('issue-241-c1-vigia: pouso pedido com agente vivo; ele termina sem turno depois ⇒ a vigia limpa, sem os 60 s', async () => {
+    const m = await aprovada({ agentes: [{ id: 'a1', status: 'running' }] });
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 0);
+    m.est.agentes = [];
+    await m.avancar(31);
+    assert.equal(m.est.clears, 1);
+  });
+
+  test('issue-241-c3: task no teto que a Sombra decide e pouso já pedido ⇒ limpa no fim do turno, sem parar o loop', async () => {
+    const m = await noTetoDaSombra();
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+    assert.deepEqual(m.est.gravados, ['sessao.pouso', 'sessao.retomada']);
+    assert.deepEqual(m.parou(), []);
+  });
+  test('issue-241-c3-vigia: o último agente termina sem turno depois ⇒ a vigia limpa', async () => {
+    const m = await noTetoDaSombra({ agentes: [{ id: 'a1', status: 'running' }] });
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 0);
+    m.est.agentes = [];
+    await m.avancar(31);
+    assert.equal(m.est.clears, 1);
+  });
+  for (const [nome, origin] of [['flag-desligada', { fonte: 'origin', cfg: { sombra: { libera_teto: false } } }], ['config-local', { ...LIGADA, fonte: 'local' }]] as [string, unknown][]) {
+    test(`issue-241-c3-teto-do-dono-${nome}: o teto é do dono ⇒ não limpa e o loop para como antes`, async () => {
+      const m = await noTetoDaSombra({ origin });
+      m.pousarNoCli();
+      await m.turno(); await m.avancar(150); await m.turno();
+      assert.equal(m.est.clears, 0);
+      assert.deepEqual(m.parou(), ['teto_rodadas']);
+    });
+  }
+  test('issue-241-c3-sem-pedido: teto da Sombra sem nenhum pouso pedido ⇒ segue como antes: nem limpa nem para', async () => {
+    const m = await noTetoDaSombra();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.equal(m.est.clears, 0);
+    assert.deepEqual(m.est.gravados, []);
+  });
+  test('issue-241-c3-abaixo-do-limite: pouso pedido com o contexto abaixo do limite ⇒ não limpa', async () => {
+    const m = await noTetoDaSombra({ percent: 49 });
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 0);
+  });
+  test('issue-241-c3-outro-parar: com outro motivo de parada (teto de tokens) a flag da Sombra não limpa', async () => {
+    const m = await noTetoDaSombra({ tetoTokens: 100 });
+    m.add('custo.medicao', { agente: 'orquestrador', input_tokens: 90, output_tokens: 20, cache_read: 0, cache_creation: 0 });
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 0);
+    assert.deepEqual(m.parou(), ['teto_tokens']);
+  });
+
+  test('aprender-antes: conversa suja, mensagem do dono aberta e teto da Sombra ⇒ não limpa nem com o `decidido` gravado; fechada a pendência, limpa', async () => {
+    const m = await noTetoDaSombra(SUJA);
+    mensagemDoDono(m);
+    decidido(m);
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.equal(m.est.clears, 0);
+    m.aprender();
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+    assert.deepEqual(m.parou(), []);
+  });
+  test('aprender-antes-conversa-limpa: com a base conhecida a mensagem do dono não segura o /clear, como no pouso de sempre', async () => {
+    const m = await noTetoDaSombra();
+    mensagemDoDono(m);
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-sem-decidido-nao-limpa: conversa suja sem o registro ⇒ não limpa e pede o comando 1 vez; com o registro, limpa', async () => {
+    const m = await noTetoDaSombra(SUJA);
+    m.pousarNoCli();
+    await m.turno(); await m.turno();
+    assert.equal(m.est.clears, 0);
+    assert.equal(m.est.avisos.filter((t) => /registro antes do \/clear/.test(t)).length, 1);
+    decidido(m);
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-agora-nao: o dono adiou o /clear deste pouso ⇒ não limpa até +10 p.p.', async () => {
+    const m = await noTetoDaSombra();
+    const seq = m.pousarNoCli();
+    m.add('dono.resposta', { pergunta: `S1:${seq}`, rotulo: 'agora não (loop parado, contexto em 60 %)' }, 'dono');
+    await m.turno(); await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    m.est.percent = 70;
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  for (const [base, clears] of [[170_000, 0], [140_000, 1]]) {
+    test(`c3-base-alta-repetida: base ${base} com limite 150000 ⇒ ${clears} /clear, a regra do pouso de sempre`, async () => {
+      const m = await noTetoDaSombra();
+      m.add('contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, 'S0');
+      m.add('contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, 'S1');
+      m.pousarNoCli();
+      await m.turno();
+      assert.equal(m.est.clears, clears);
+      assert.equal(m.est.avisos.some((t) => /o mod não limpa de novo/.test(t)), clears === 0);
+    });
+  }
+
+  test('protecoes-iguais-agente-vivo: teto da Sombra e pouso pedido com agente vivo ⇒ não limpa', async () => {
+    const m = await noTetoDaSombra({ agentes: [{ id: 'a1', status: 'running' }] });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.equal(m.est.clears, 0);
+    assert.deepEqual(m.est.gravados, []);
+  });
+  test('protecoes-iguais-task-em-voo: outra task em voo, com e depois sem agente ⇒ não limpa', async () => {
+    const m = await noTetoDaSombra({ plano: PLANO_AB, agentes: [{ id: 'a1', status: 'running' }] });
+    m.add('task.iniciada', { task: 'b', papel: 'implementador' });
+    m.pousarNoCli();
+    await m.turno();
+    m.est.agentes = [];
+    await m.avancar(60);
+    assert.equal(m.est.clears, 0);
+  });
+  test('protecoes-iguais-pergunta-aberta: no teto da Sombra o turno aberto (pergunta ao dono) não é cortado pela vigia; o fim dele limpa', async () => {
+    const m = await noTetoDaSombra();
+    await m.abre();
+    m.add('sessao.pouso', { percent: 60, x: 50 }, 'S1'); // o pedido do próprio mod: a trava do turno aberto no teto não depende do CLI
+    assert.match(String(await m.agente()), /pouso/);
+    await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    await m.fecha();
+    assert.equal(m.est.clears, 1);
+  });
+  test('protecoes-iguais-pausa: PAUSAR presente ⇒ não limpa', async () => {
+    const m = await noTetoDaSombra({ pausado: true });
+    m.pousarNoCli();
+    await m.turno();
+    assert.equal(m.est.clears, 0);
+  });
+
+  // Rodada 1 do review: o revisor que já entregou e segue `waiting` na lista não prende a C3. O núcleo responde `esperar agentes vivos` antes do teto; o mod pergunta de novo sem os que entregaram, só para a limpeza.
+  const ENTREGOU = { id: 'rev1', status: 'waiting', taskStatus: 'completed' };
+  const handback = (m: Mundo, id: string) => { m.add('custo.medicao', { agente: `subagent:${id}`, input_tokens: 1, output_tokens: 1, cache_read: 0, cache_creation: 0 }); (m.evs.at(-1) as Evento).agente = `subagent:${id}`; };
+  for (const [nome, agente, entregou, clears] of [
+    ['waiting-completed', ENTREGOU, false, 1],
+    ['waiting-handback', { id: 'rev1', status: 'waiting' }, true, 1],
+    ['waiting-sem-marca', { id: 'rev1', status: 'waiting' }, false, 0],
+    ['waiting-handback-de-outro', { id: 'rev2', status: 'waiting' }, true, 0],
+    ['waiting-task-running', { id: 'rev1', status: 'waiting', taskStatus: 'running' }, true, 0],
+    ['running', { id: 'rev1', status: 'running' }, true, 0],
+  ] as [string, unknown, boolean, number][]) {
+    test(`c3-entregue-${nome}: teto da Sombra e pouso pedido ⇒ ${clears} /clear`, async () => {
+      const m = await noTetoDaSombra({ agentes: [agente] });
+      if (entregou) handback(m, 'rev1');
+      m.pousarNoCli();
+      await m.turno();
+      if (clears === 0) { await m.avancar(150); await m.turno(); }
+      assert.equal(m.est.clears, clears);
+      assert.deepEqual(m.est.gravados, clears === 1 ? ['sessao.pouso', 'sessao.retomada'] : []);
+      assert.deepEqual(m.parou(), []);
+    });
+  }
+  test('c3-entregue-com-outro-vivo: um entregou e outro roda ⇒ não limpa; o outro termina sem turno depois ⇒ a vigia limpa', async () => {
+    const m = await noTetoDaSombra({ agentes: [ENTREGOU, { id: 'a1', status: 'running' }] });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    m.est.agentes = [ENTREGOU];
+    await m.avancar(31);
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-teto-do-dono: a 2ª resposta só serve à limpeza ⇒ não limpa, não grava e não avisa; sem o agente na lista o loop para, como sempre', async () => {
+    const m = await noTetoDaSombra({ origin: { fonte: 'origin', cfg: { sombra: { libera_teto: false } } }, agentes: [ENTREGOU] });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.deepEqual([m.est.clears, m.est.gravados, m.est.avisos.filter((t) => !/sem tokens na leitura/.test(t))], [0, [], []]);
+    m.est.agentes = [];
+    await m.turno();
+    assert.deepEqual(m.parou(), ['teto_rodadas']);
+  });
+  test('c3-entregue-outra-resposta: a task `b`, que depende da do teto, está em voo e a 2ª resposta é `retomar` ⇒ não limpa, não grava e não avisa', async () => {
+    const m = await noTetoDaSombra({ plano: { ...PLANO_AB, tasks: [PLANO_AB.tasks[0], { ...PLANO_AB.tasks[1], deps: ['a'] }] }, agentes: [ENTREGOU] });
+    m.add('task.iniciada', { task: 'b', papel: 'implementador' });
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno(); await m.turno(); await m.turno();
+    assert.deepEqual([m.est.clears, m.est.gravados, m.est.avisos.filter((t) => !/sem tokens na leitura/.test(t))], [0, [], []]);
+  });
+  for (const [nome, opc, pede] of [['sem-pedido', {}, false], ['abaixo-do-limite', { percent: 49 }, true], ['pausa', { pausado: true }, true]] as [string, Opc, boolean][]) {
+    test(`c3-entregue-${nome}: ⇒ não limpa nem grava`, async () => {
+      const m = await noTetoDaSombra({ ...opc, agentes: [ENTREGOU] });
+      if (pede) m.pousarNoCli();
+      await m.turno(); await m.avancar(150); await m.turno();
+      assert.deepEqual([m.est.clears, m.est.gravados], [0, []]);
+    });
+  }
+  test('c3-entregue-turno-aberto: a vigia não corta o turno aberto; o fim dele limpa', async () => {
+    const m = await noTetoDaSombra({ agentes: [ENTREGOU] });
+    await m.abre();
+    m.add('sessao.pouso', { percent: 60, x: 50 }, 'S1');
+    assert.match(String(await m.agente()), /pouso/);
+    await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    await m.fecha();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-aprender-antes: conversa suja com mensagem do dono aberta ⇒ não limpa nem com o `decidido`; fechada, limpa', async () => {
+    const m = await noTetoDaSombra({ ...SUJA, agentes: [ENTREGOU] });
+    mensagemDoDono(m);
+    decidido(m);
+    m.pousarNoCli();
+    await m.turno(); await m.avancar(150); await m.turno();
+    assert.equal(m.est.clears, 0);
+    m.aprender();
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-sem-decidido: conversa suja sem o registro ⇒ não limpa e pede o comando 1 vez; com ele, limpa', async () => {
+    const m = await noTetoDaSombra({ ...SUJA, agentes: [ENTREGOU] });
+    m.pousarNoCli();
+    await m.turno(); await m.turno();
+    assert.equal(m.est.clears, 0);
+    assert.equal(m.est.avisos.filter((t) => /registro antes do \/clear/.test(t)).length, 1);
+    decidido(m);
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  test('c3-entregue-agora-nao: o dono adiou ⇒ não limpa até +10 p.p.', async () => {
+    const m = await noTetoDaSombra({ agentes: [ENTREGOU] });
+    const seq = m.pousarNoCli();
+    m.add('dono.resposta', { pergunta: `S1:${seq}`, rotulo: 'agora não (loop parado, contexto em 60 %)' }, 'dono');
+    await m.turno(); await m.avancar(150);
+    assert.equal(m.est.clears, 0);
+    m.est.percent = 70;
+    await m.turno();
+    assert.equal(m.est.clears, 1);
+  });
+  for (const [base, clears] of [[170_000, 0], [140_000, 1]]) {
+    test(`c3-entregue-base-alta: base ${base} repetida com limite 150000 ⇒ ${clears} /clear`, async () => {
+      const m = await noTetoDaSombra({ agentes: [ENTREGOU] });
+      m.add('contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, 'S0');
+      m.add('contexto.base_alta', { base, limite: 150_000, janela: 200_000 }, 'S1');
+      m.pousarNoCli();
+      await m.turno();
+      assert.equal(m.est.clears, clears);
+      assert.equal(m.est.avisos.some((t) => /o mod não limpa de novo/.test(t)), clears === 0);
+    });
+  }
+  test('c3-entregue-3-tentativas: o /clear que não limpa para em 3, com 60 s entre elas', async () => {
+    const m = await noTetoDaSombra({ depois: 60, agentes: [ENTREGOU] });
+    m.pousarNoCli();
+    await m.turno();
+    await m.avancar(45);
+    assert.equal(m.est.clears, 1);
+    await m.avancar(600);
+    assert.equal(m.est.clears, 3);
+    assert.deepEqual(m.parou(), ['sem_pouso']);
+  });
+
+  for (const [nome, cena] of [['c1', aprovada], ['c3', noTetoDaSombra]] as [string, (o: Opc) => Promise<Mundo>][]) {
+    test(`protecoes-iguais-3-tentativas-${nome}: o /clear que não limpa para em 3, com 60 s entre elas e o aviso de hoje`, async () => {
+      const m = await cena({ depois: 60 });
+      m.pousarNoCli();
+      await m.turno();
+      assert.equal(m.est.clears, 1);
+      await m.avancar(45);
+      assert.equal(m.est.clears, 1, 'a espera entre tentativas do mod segue');
+      await m.avancar(600);
+      assert.equal(m.est.clears, 3);
+      assert.deepEqual(m.parou(), ['sem_pouso']);
+      assert.equal(m.est.avisos.filter((t) => /não limpou a conversa depois de 3 tentativas/.test(t)).length, 1);
+    });
+  }
+  test('protecoes-iguais-pouso-do-mod: sem o CLI, o pouso do mod grava os mesmos eventos na mesma ordem, e a vigia dele não espera o turno', async () => {
+    const m = await aprovada({ depois: 60 });
+    await m.turno();
+    assert.deepEqual([m.est.clears, m.est.gravados], [1, ['sessao.pouso', 'sessao.retomada']]);
+    await m.abre();
+    await m.avancar(95);
+    assert.deepEqual([m.est.clears, m.est.gravados], [2, ['sessao.pouso', 'sessao.retomada', 'sessao.pouso.tentativa', 'sessao.retomada']]);
   });
 }

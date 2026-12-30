@@ -1084,6 +1084,26 @@ export const CHECKS = [
     },
   },
   {
+    // Item próprio, fora de `aprendizado-sem-destino`: lá cada linha é uma pendência a fechar; aqui falta lição para um papel. Conta pelo que o brief de fato recebe (`paraDestino`).
+    id: 'papel-sem-regra',
+    rule: 'REQ-APR-6',
+    level: 'warn',
+    kind: 'scan',
+    label: 'lições do loop: nenhum papel com zero regras vigentes enquanto outro tem',
+    fix: 'peça ao orquestrador que a próxima lição que valer para o papel citado inclua o destino dele — é aviso: não muda o nível nem quebra o CI',
+    detect: (ix) => {
+      // núcleo ausente e diário ilegível já viram aviso em `aprendizado-sem-destino`; aqui não se repete.
+      if (nucleo === null) return { found: true, evidence: 'não conferido: dist/ do núcleo não carregou' };
+      const vigentes = nucleo.aprendizadosVigentes(nucleo.lerAprendizados(join(ix.root, '.harness', 'entregas')).porEntrega);
+      const regras = nucleo.PAPEIS.map((papel) => ({ papel, n: nucleo.paraDestino(vigentes, `brief:${papel}`).length }));
+      const conta = (lista) => lista.map((r) => `${r.papel}: ${r.n}`).join(', ');
+      const vazios = regras.filter((r) => r.n === 0).map((r) => r.papel);
+      if (vazios.length === 0 || vazios.length === regras.length) return { found: true, evidence: conta(regras) };
+      const [quem, eles] = vazios.length === 1 ? ['o papel', 'ele'] : ['os papéis', 'eles'];
+      return { found: false, evidence: `nenhuma regra vigente para ${quem} ${vazios.join(', ')} nos diários lidos (${conta(regras.filter((r) => r.n > 0))}); a próxima lição que valer para ${eles} leva ${vazios.map((p) => `brief:${p}`).join(', ')} em entra_em` };
+    },
+  },
+  {
     id: 'onboarding-nao-detectado',
     rule: 'REQ-ONB-1',
     level: 'warn',

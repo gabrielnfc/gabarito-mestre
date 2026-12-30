@@ -1422,17 +1422,50 @@ describe('E5a T8: proxima leva os aprendizados D do papel no item despachar', ()
     assert.deepEqual(itemDe(r, 'T1', 'revisor').aprendizados, ['so-revisor']);
   });
 
-  test('item-correcao-so-brief-correcao: `brief:revisor` e `brief:implementador` não entram na correção; `brief:correcao` entra', () => {
+  test('issue-226: aprendizados D só com `brief:implementador` e task reprovada ⇒ o item de correção do `proxima` e o `aprendizados --para brief:correcao` trazem as regras', () => {
+    const amb = ambiente();
+    const ev4 = { evidencia: { eventos: [{ sessao: 'loop', seq: 4 }] } };
+    amb.semear([...IMPL_E('T1'), REPROVA_E('T1'), ['descoberta', { evidencia: 'e', causa: 'tecnica' }],
+      D('antiga', ['instantaneo', 'brief:implementador'], ev4), D('nova', ['brief:implementador'], ev4)]);
+    const r = amb.cli(['proxima', '--vivos', '0']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(itemDe(r, 'T1', 'correcao').aprendizados, ['nova', 'antiga'], 'mais recente primeiro');
+    const lista = amb.cli(['aprendizados', '--para', 'brief:correcao']);
+    assert.equal(lista.rc, 0, lista.out + lista.err);
+    assert.deepEqual(lista.j.aprendizados.map((a) => a.regra), ['nova', 'antiga']);
+  });
+
+  test('diario-antigo-vale: diário com os bytes da 2.9.1, sem evento novo ⇒ a correção recebe as lições', () => {
+    const amb = ambiente();
+    amb.semear([...IMPL_E('T1'), REPROVA_E('T1')]);
+    // bytes gravados pelo `append` da 2.9.1 (commit 0322cf08), com o encadeamento de hash dela
+    const antigo = `${[
+      '{"seq":1,"ts":"2026-01-01T00:00:01.000Z","autor":"t@t","sessao":"loop","agente":"orquestrador","tipo":"descoberta","dados":{"evidencia":"fato medido","causa":"tecnica"},"hash_anterior":null}',
+      '{"seq":2,"ts":"2026-01-01T00:00:02.000Z","autor":"t@t","sessao":"loop","agente":"orquestrador","tipo":"aprendizado","dados":{"tipo":"E","status":"D","gatilho":null,"evidencia":{"eventos":[{"sessao":"loop","seq":1}]},"regra":"gravada pela 2.9.1","entra_em":["instantaneo","brief:implementador"]},"hash_anterior":"b527050ec89d5449cc9153753b1ea8690002b3407b1eee5872f5913aac0462e1"}',
+    ].join('\n')}\n`;
+    const d3 = join(amb.dir, '.harness', 'entregas', 'GM-3');
+    mkdirSync(d3, { recursive: true });
+    writeFileSync(join(d3, 'events.loop.jsonl'), antigo);
+    const r = amb.cli(['proxima', '--vivos', '0']);
+    assert.equal(r.rc, 0, r.out + r.err);
+    assert.deepEqual(itemDe(r, 'T1', 'correcao').aprendizados, ['gravada pela 2.9.1']);
+    assert.deepEqual([r.j.aviso ?? []].flat().filter((a) => /GM-3|ileg/.test(a)), [], 'o diário antigo é lido sem aviso');
+    assert.deepEqual(readdirSync(d3), ['events.loop.jsonl'], 'nenhum diário novo na entrega antiga');
+    assert.equal(readFileSync(join(d3, 'events.loop.jsonl'), 'utf8'), antigo, 'nenhum evento regravado');
+  });
+
+  test('item-correcao-leva-implementador-e-correcao: `brief:revisor` não entra na correção; `brief:implementador` e `brief:correcao` entram, a dos dois destinos 1 vez', () => {
     const amb = ambiente();
     amb.semear([...IMPL_E('T1'), REPROVA_E('T1'), ['descoberta', { evidencia: 'e', causa: 'tecnica' }],
       D('do-revisor', ['brief:revisor'], { evidencia: { eventos: [{ sessao: 'loop', seq: 4 }] } }),
       D('do-implementador', ['brief:implementador'], { evidencia: { eventos: [{ sessao: 'loop', seq: 4 }] } }),
-      D('da-correcao', ['brief:correcao'], { evidencia: { eventos: [{ sessao: 'loop', seq: 4 }] } })]);
+      D('da-correcao', ['brief:correcao'], { evidencia: { eventos: [{ sessao: 'loop', seq: 4 }] } }),
+      D('dos-dois', ['brief:implementador', 'brief:correcao'], { evidencia: { eventos: [{ sessao: 'loop', seq: 4 }] } })]);
     const r = amb.cli(['proxima', '--vivos', '0']);
     assert.equal(r.rc, 0, r.out + r.err);
     const cor = itemDe(r, 'T1', 'correcao');
     assert.ok(cor, 'há item de correção');
-    assert.deepEqual(cor.aprendizados, ['da-correcao']);
+    assert.deepEqual(cor.aprendizados, ['dos-dois', 'da-correcao', 'do-implementador']);
   });
 
   test('proxima-m-nunca-no-item: M com brief:implementador não aparece (M-APR3a)', () => {

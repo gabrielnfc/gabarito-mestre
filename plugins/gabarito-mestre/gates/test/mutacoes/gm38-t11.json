@@ -1,0 +1,242 @@
+[
+ {
+  "nome": "T11a_via_do_cli_volta_a_contar",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+  "de": "    if (pedidoDoCli(e)) continue;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c1:\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11a2_via_do_cli_conta_na_regra",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "    if (pedidoDoCli(e)) continue;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c1-conta\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11b_c3_limpa_com_teto_do_dono",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!(await sombraDecideNoMod($, c, teto, r.mundo))) return false; // o teto do dono",
+  "para": "  // o teto do dono",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c3-teto-do-dono\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11c_c3_limpa_com_agente_vivo",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41: só o pouso lê",
+  "para": "vivos: 0, vivosPouso: 0, // GM-32 T41: só o pouso lê",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-agente-vivo\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11d_c3_limpa_suja_com_mensagem_aberta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (r.suja && pendenciasAprendizado(r.mundo.plano, r.eventos).length > 0) return false;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aprender-antes:\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11e_c3_ignora_o_agora_nao",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (clearAdiado(r)) return false;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-agora-nao\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11f_c3_sem_decidido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (r.exigeDecidida) { await avisarUmaVez($, TEXTO_DECIDIDO); return false; }\n  return r.baseAlta",
+  "para": "  return r.baseAlta",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-sem-decidido-nao-limpa\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11g_c3_base_alta_repetida_limpa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  return r.baseAlta?.situacao !== 'parar' || await baseAltaDeixaPousar($, c, r);",
+  "para": "  return true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-base-alta-repetida\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11h_c3_corta_o_turno_aberto",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!r.pousoPendente || r.turnoAberto) return false;",
+  "para": "  if (!r.pousoPendente) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-pergunta-aberta\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11i_c1_corta_o_turno_aberto",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (r.turnoAberto && ultimoPousoEhDoCli(r.eventos)) return false;\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c1-turno-aberto\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11j_c3_limpa_sem_pedido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!r.pousoPendente || r.turnoAberto) return false;",
+  "para": "  if (r.turnoAberto) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c3-sem-pedido\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11k_mensagem_segura_a_conversa_limpa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (r.suja && pendenciasAprendizado(",
+  "para": "  if (pendenciasAprendizado(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"aprender-antes-conversa-limpa\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11l_qualquer_via_sai_da_conta",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "?.via === 'dono';\n\n/** O último",
+  "para": "?.via !== undefined;\n\n/** O último",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c1-conta\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11m_vigia_do_mod_espera_o_turno",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (r.turnoAberto && ultimoPousoEhDoCli(r.eventos)) return false;",
+  "para": "  if (r.turnoAberto) return false;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-pouso-do-mod\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11n_turno_sempre_aberto_na_vigia",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "r.turnoAberto = turnoEmCurso !== null;",
+  "para": "r.turnoAberto = true;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c1-vigia|issue-241-c3-vigia\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11o_c3_sai_calada",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if ((acao.tipo === 'parar' || acao.tipo === 'esperar') && await tetoDaSombraPousa($, c, acao, r)) return await pousarSeguro($, c, r);\n",
+  "para": "",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c3:\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11p_c3_nao_pede_o_decidido",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (r.exigeDecidida) { await avisarUmaVez($, TEXTO_DECIDIDO); return false; }\n  return r.baseAlta",
+  "para": "  if (r.exigeDecidida) return false;\n  return r.baseAlta",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-sem-decidido-nao-limpa\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11q_base_alta_repetida_nunca_limpa",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  return r.baseAlta?.situacao !== 'parar' || await baseAltaDeixaPousar($, c, r);",
+  "para": "  return r.baseAlta?.situacao !== 'parar';",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-base-alta-repetida\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11r_c3_pousa_sem_contar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "acao, r)) return await pousarSeguro($, c, r);",
+  "para": "acao, r)) return await iniciarPouso($, c, r.percent, r.x);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-3-tentativas-c3\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11s_pausa_nao_segura",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "percent, x, pausado: m.pausado, vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41",
+  "para": "percent, x, pausado: false, vivos: m.vivos, vivosPouso: m.vivosPouso, // GM-32 T41",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-pausa\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11u_sem_pouso_vale_como_do_cli",
+  "arquivo": "plugins/gabarito-mestre/gates/src/pouso-pendente.ts",
+  "de": "return p !== null && pedidoDoCli(p.e);",
+  "para": "return p === null || pedidoDoCli(p.e);",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"issue-241-c1-conta\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11t_ultimo_pouso_e_sempre_do_cli",
+  "arquivo": "plugins/gabarito-mestre/gates/dist/pouso-pendente.js",
+  "de": "return p !== null && pedidoDoCli(p.e);",
+  "para": "return p !== null;",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"protecoes-iguais-pouso-do-mod\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v1_c3_presa_por_quem_entregou",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  const teto = acao.tipo === 'esperar' ? proximaAcao(r.mundo.plano, r.mundo.eventos, { ...r.sinais, vivos: r.sinais.vivosPouso }) : acao;\n",
+  "para": "  const teto = acao;\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-completed\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v2_c3_nao_olha_o_esperar",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if ((acao.tipo === 'parar' || acao.tipo === 'esperar') && await tetoDaSombraPousa(",
+  "para": "  if (acao.tipo === 'parar' && await tetoDaSombraPousa(",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-completed\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v3_c3_ignora_o_handback",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivosPouso: vivosParaPouso(lista, l.eventos, runningVisto)",
+  "para": "vivosPouso: vivosParaPouso(lista, [], runningVisto)",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-handback:\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v4_c3_limpa_com_waiting_sem_marca",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: r.sinais.vivosPouso })",
+  "para": "vivos: 0, vivosPouso: 0 })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-sem-marca\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v5_c3_limpa_com_waiting_que_ainda_roda",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: r.sinais.vivosPouso })",
+  "para": "vivos: 0, vivosPouso: 0 })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-waiting-task-running\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v6_c3_limpa_com_running",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "vivos: r.sinais.vivosPouso })",
+  "para": "vivos: 0, vivosPouso: 0 })",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-running\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v7_segunda_resposta_para_o_loop",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (acao.tipo === 'parar') await pararDoNucleo($, c, acao, r.mundo);\n  return false;\n",
+  "para": "  const outra = acao.tipo === 'esperar' ? proximaAcao(r.mundo.plano, r.mundo.eventos, { ...r.sinais, vivos: r.sinais.vivosPouso }) : acao;\n  if (outra.tipo === 'parar') await pararDoNucleo($, c, outra, r.mundo);\n  return false;\n",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-teto-do-dono\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ },
+ {
+  "nome": "T11v8_c3_limpa_com_qualquer_2a_resposta",
+  "arquivo": "plugins/gabarito-mestre/mod/gabarito.mjs",
+  "de": "  if (!(await sombraDecideNoMod($, c, teto, r.mundo))) return false; // o teto do dono",
+  "para": "  // o teto do dono",
+  "teste": "node --experimental-strip-types --test --test-name-pattern=\"c3-entregue-outra-resposta\" test/pouso.test.ts",
+  "cwd": "plugins/gabarito-mestre/gates"
+ }
+]

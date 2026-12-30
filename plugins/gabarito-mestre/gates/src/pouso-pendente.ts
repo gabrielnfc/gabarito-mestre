@@ -115,10 +115,20 @@ function ultimoPouso(eventos: Evento[]): { e: Evento; ms: number } | null {
   return ultimo === null ? null : { e: ultimo, ms };
 }
 
+/** GM-38 T11 (#241): o `sessao.pouso` que o `pousar` do CLI grava (`via: 'dono'`): um PEDIDO de /clear, não uma tentativa. O do mod não leva `via`; dados ilegíveis ⇒ `false` (na dúvida, é tentativa). */
+const pedidoDoCli = (e: Evento): boolean => (e.dados as Record<string, unknown> | null)?.via === 'dono';
+
+/** O último `sessao.pouso` é um pedido do CLI (`pedidoDoCli`)? Sem pouso ⇒ `false`. */
+export function ultimoPousoEhDoCli(eventos: Evento[]): boolean {
+  const p = ultimoPouso(eventos);
+  return p !== null && pedidoDoCli(p.e);
+}
+
 /**
  * Tentativas do pouso desta fronteira (a do último `review.veredito`): `sessao.pouso` mais `sessao.pouso.tentativa` com `ts` depois dele, de QUALQUER sessão
  * (um laço de /clear não se desfaz por seq novo, por sessão nova nem por submit falho). `n` = quantas (depois da última `sessao.limpa` confirmada, GM-32 T41), `ultimoMs` = a mais recente, zerada ou não (ou `null`).
  * GM-26 T2: com `sessao`, só os gravados POR ELA (o limite por sessão tem um pouso só; três conversas de planejamento em dias diferentes não tiram a quarta); não depende de `sessao.inicio`.
+ * GM-38 T11 (#241): o pedido do CLI (`pedidoDoCli`) fica fora de `n` e de `ultimoMs`: nenhum /clear foi tentado.
  */
 export function tentativasDoPouso(eventos: Evento[] | null | undefined, sessao?: string): { n: number; ultimoMs: number | null } {
   if (!Array.isArray(eventos)) return { n: 0, ultimoMs: null };
@@ -134,6 +144,7 @@ export function tentativasDoPouso(eventos: Evento[] | null | undefined, sessao?:
   let ultimo: number | null = null;
   for (const e of eventos) {
     if (e?.tipo !== 'sessao.pouso' && e?.tipo !== 'sessao.pouso.tentativa') continue;
+    if (pedidoDoCli(e)) continue;
     if (sessao !== undefined && e.sessao !== sessao) continue;
     const t = msDe(e);
     if (!Number.isFinite(t) || t <= veredito) continue;
