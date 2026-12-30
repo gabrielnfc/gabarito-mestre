@@ -688,10 +688,10 @@ function ondeEstaOPlano(c, orc = null) {
   return orc === null ? dirDoPlano(c.raiz, c.entrega) : escolherNoOrcamento(c, orc, daRaiz);
 }
 
-/** Roda `fn(prazo)` com o que resta do orçamento, dividido pelas `perguntas` que ainda se podem fazer ao git, como prazo da chamada, e desconta o tempo gasto. Sem orçamento, só roda. */
-function noOrcamento(orc, fn, perguntas = 1) {
+/** Roda `fn(prazo)` com tudo o que resta do orçamento como prazo da chamada, e desconta o tempo gasto: a soma não passa do orçamento, e nenhum git que caberia é cortado. Sem orçamento, só roda. */
+function noOrcamento(orc, fn) {
   if (orc === null) return fn();
-  const prazo = Math.max(1, Math.floor(orc.restaMs / perguntas)); // 0 seria "sem prazo"
+  const prazo = Math.max(1, Math.floor(orc.restaMs)); // 0 seria "sem prazo"
   definirPrazoGit(prazo);
   const t0 = performance.now();
   const r = fn(prazo); // nenhuma das 3 leituras lança
@@ -723,9 +723,9 @@ function escolherNoOrcamento(c, orc, daRaiz) {
   const [daqui, dela] = [c.raiz, l.caminho].map((p) => { try { return readFileSync(join(p, rel), 'utf8'); } catch { return null; } });
   if (daqui === null || dela === null || daqui === dela) return dirDoPlano(c.raiz, c.entrega); // sem único secundário, `l.caminho` é a própria raiz: iguais
   const datas = [];
-  for (const [i, p] of [c.raiz, l.caminho].entries()) {
+  for (const p of [c.raiz, l.caminho]) {
     if (orc.restaMs <= 0) return naoCoube();
-    const { data, falha } = noOrcamento(orc, (prazo) => dataDoPlano(p, rel, prazo), 2 - i);
+    const { data, falha } = noOrcamento(orc, (prazo) => dataDoPlano(p, rel, prazo));
     if (falha !== undefined) return falha === 'ETIMEDOUT' ? naoCoube() : raizPor(`git log do plano falhou em ${p} (${falha})`);
     datas.push(data);
   }

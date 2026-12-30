@@ -816,12 +816,12 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
       for (const [k, [tipo, dados]] of eventos.entries()) assert.ok(diario.append(join(amb.dir, dirname(rel(i))), 'loop', { ts: `2026-01-01T00:00:0${k + 1}.000Z`, autor: 't@t', sessao: 'loop', agente: 'orquestrador', tipo, dados }).ok);
     }
     const visto = join(base, 'visto');
-    const hook = (comando, args, ritmo, extra = {}) => {
+    const hook = (comando, args, ritmo, extra = {}, cwd = amb.dir) => {
       writeFileSync(visto, '');
       writeFileSync(amb.gitLog, '');
       const r = spawnSync(process.execPath, [join(AQUI, '..', 'scripts', comando === 'aprovar' ? 'aprovar-spec.mjs' : 'responder.mjs')], {
-        encoding: 'utf8', cwd: amb.dir, env: { ...amb.env, NODE_OPTIONS: RELOGIO, RITMO: JSON.stringify(ritmo), VISTO: visto, CLAUDE_CODE_SESSION_ID: undefined, ...extra },
-        input: JSON.stringify({ session_id: 'S-dono', cwd: amb.dir, hook_event_name: 'UserPromptExpansion', command_name: `gabarito-mestre:${comando}`, command_args: args, command_source: 'plugin' }),
+        encoding: 'utf8', cwd, env: { ...amb.env, NODE_OPTIONS: RELOGIO, RITMO: JSON.stringify(ritmo), VISTO: visto, CLAUDE_CODE_SESSION_ID: undefined, ...extra },
+        input: JSON.stringify({ session_id: 'S-dono', cwd, hook_event_name: 'UserPromptExpansion', command_name: `gabarito-mestre:${comando}`, command_args: args, command_source: 'plugin' }),
       });
       assert.equal(r.status, 0, r.stderr);
       const chamadas = readFileSync(visto, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
@@ -831,7 +831,7 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
       const procura = chamadas.filter((x) => x.procura);
       return { texto: j.systemMessage ?? j.reason, ok: j.systemMessage !== undefined, procura: procura.map((x) => `${nome(x)}:${x.prazo}`), gasto: soma(procura), fora: amb.gitChamadas().length - procura.filter((x) => !x.cortado).length }; // o git que rodou: o cortado no prazo não roda
     };
-    return { amb, hook };
+    return { amb, hook, wt: (i) => join(base, `wt ${i}`) };
   }
   /** As 4 formas do comando, com o que cada uma diz quando o plano é o do secundário e quando é o da raiz. A que grava por último não muda a leitura da anterior. */
   const FORMAS = (n) => {
@@ -851,7 +851,7 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
         const r = d.hook(comando, args, { ms: 20 });
         const esperado = ['lista:1000', ...Array(origin ? 2 : 1).fill('origin:null')];
         let resta = 1000 - 20 * esperado.length;
-        for (let i = 0; difere && i < (args === 'GM-20' ? 1 : n); i += 1) { esperado.push(`data:${resta / 2}`, `data:${resta - 20}`); resta -= 40; }
+        for (let i = 0; difere && i < (args === 'GM-20' ? 1 : n); i += 1) { esperado.push(`data:${resta}`, `data:${resta - 20}`); resta -= 40; }
         assert.deepEqual(r.procura, esperado, `${comando} ${args}`);
         assert.equal(r.ok, aceito, r.texto);
         tem(r.texto, difere ? doSecundario : daRaiz);
@@ -862,7 +862,7 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
 
   // cenas do review r2. `fora`: o git do hook que não é da procura, na resposta aceita e na lista do aprovar; na 2.9.0 eram 30 (21 sem origin) e 5 + n (4 + n): a aceita lê o padrão de id 1 vez por decisão, não 3, e a lista não pergunta a raiz 2 vezes
   for (const [ms, n, origin, procura, fora] of [
-    [270, 1, true, ['lista:1000', 'origin:null', 'origin:null', 'data:95'], [26, 5]], [400, 1, false, ['lista:1000', 'origin:null', 'data:100'], [19, 4]],
+    [270, 1, true, ['lista:1000', 'origin:null', 'origin:null', 'data:190'], [26, 5]], [400, 1, false, ['lista:1000', 'origin:null', 'data:200'], [19, 4]],
     [800, 3, true, ['lista:1000'], [26, 7]], [500, 6, true, ['lista:1000'], [26, 10]], [800, 6, false, ['lista:1000'], [19, 9]],
   ]) {
     test(`hooks-do-dono-no-prazo: ${ms} ms em todo git, ${n} entrega(s), ${origin ? 'com' : 'sem'} config em origin ⇒ a procura inteira cabe em 1 s, 1 vez por comando, e vale a raiz, com o aviso e o que fazer`, () => {
@@ -889,22 +889,63 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
       if (aviso === null) assert.equal(r.texto.includes('Aviso'), false, r.texto); else tem(r.texto, `. Aviso: ${aviso}; ${FACA}`);
     };
     const O = ['origin:null', 'origin:null'];
-    caso(uma, { so: { 'worktree list': 900 } }, ['lista:1000', ...O, 'data:40', 'data:70'], TODAS(1), null);
-    caso(uma, { so: { 'refs/remotes/origin/HEAD': 600 } }, ['lista:1000', ...O, 'data:190', 'data:370'], TODAS(1), null);
-    caso(uma, { so: { 'log -1': 300 } }, ['lista:1000', ...O, 'data:485', 'data:670'], TODAS(1), null);
-    caso(uma, {}, ['lista:1000', ...O, 'data:485', 'data:960'], TODAS(1), null, { GIT_DIR: '/nao-existe' }); // a variável que troca o repositório não chega ao git da data
-    caso(tres, { so: { 'refs/remotes/origin/HEAD': 600 } }, ['lista:1000', ...O, 'data:190', 'data:370', 'data:180', 'data:350', 'data:170', 'data:330'], TODAS(3), null); // origin custa 1 vez só
+    caso(uma, { so: { 'worktree list': 900 } }, ['lista:1000', ...O, 'data:80', 'data:70'], TODAS(1), null);
+    caso(uma, { so: { 'refs/remotes/origin/HEAD': 600 } }, ['lista:1000', ...O, 'data:380', 'data:370'], TODAS(1), null);
+    caso(uma, { so: { 'log -1': 300 } }, ['lista:1000', ...O, 'data:970', 'data:670'], TODAS(1), null);
+    caso(uma, {}, ['lista:1000', ...O, 'data:970', 'data:960'], TODAS(1), null, { GIT_DIR: '/nao-existe' }); // a variável que troca o repositório não chega ao git da data
+    caso(tres, { so: { 'refs/remotes/origin/HEAD': 600 } }, ['lista:1000', ...O, 'data:380', 'data:370', 'data:360', 'data:350', 'data:340', 'data:330'], TODAS(3), null); // origin custa 1 vez só
     caso(uma, { ms: 0, so: { 'worktree list': 999.5, 'log -1': 5 } }, ['lista:1000', ...O, 'data:1'], NENHUMA, NAO_COUBE); // 0 seria "sem prazo"
     caso(uma, { so: { 'refs/remotes/origin/HEAD': 980 } }, ['lista:1000'], NENHUMA, NAO_COUBE); // 990 da leitura anterior contra os 990 que restam
     caso(uma, { so: { 'for-each-ref': [10, 3000] } }, ['lista:1000', ...O], NENHUMA, NAO_COUBE); // ficou lento no meio: nenhum outro git
-    caso(tres, { so: { 'log -1': 200 } }, ['lista:1000', ...O, 'data:485', 'data:770', 'data:285', 'data:370', 'data:85'], 'entregas sem spec aprovada: GM-22 (/gabarito-mestre:aprovar GM-22), e mais 2 já terminadas', NAO_COUBE);
+    caso(tres, { so: { 'log -1': 200 } }, ['lista:1000', ...O, 'data:970', 'data:770', 'data:570', 'data:370', 'data:170'], 'entregas sem spec aprovada: GM-22 (/gabarito-mestre:aprovar GM-22), e mais 2 já terminadas', NAO_COUBE);
+  });
+
+  for (const [nome, log, segunda, spec] of [
+    ['a data da raiz em 600 ms e a do secundário em 10', [600, 10], 370, 'docs/spec-b.md'],
+    ['a data da raiz em 10 ms e a do secundário em 600', [10, 600], 960, 'docs/spec-b.md'],
+    ['as duas em 600 ms, que somadas não cabem', [600, 600], 370, 'docs/spec.md'],
+  ]) {
+    test(`hooks-do-dono-no-prazo: cada data recebe tudo o que resta; ${nome} ⇒ a aprovação gravada é a de ${spec}`, () => {
+      const d = disputa();
+      const coube = spec === 'docs/spec-b.md';
+      const O = ['origin:null', 'origin:null'];
+      for (const [args, texto] of [['', coube ? 'nenhuma em curso; 1 já terminada' : 'entregas sem spec aprovada: GM-20 '], ['GM-20', `Spec ${spec} aprovada`]]) {
+        const r = d.hook('aprovar', args, { ms: 10, so: { 'log -1': log } });
+        assert.deepEqual(r.procura, ['lista:1000', ...O, 'data:970', `data:${segunda}`], args);
+        tem(r.texto, texto);
+        assert.equal(r.gasto, coube ? 640 : 1000, 'o total fica no teto');
+        assert.equal(r.texto.includes(`. Aviso: ${NAO_COUBE}; `), !coube, r.texto);
+        assert.equal(r.texto.includes('Aviso'), !coube, r.texto);
+      }
+      const gravadas = diario.ler(join(d.amb.dir, dirname(rel(0)))).filter((e) => e.tipo === 'spec.aprovada');
+      assert.deepEqual(gravadas.map((e) => e.dados.spec), [spec]);
+    });
+  }
+
+  test('hooks-do-dono-no-prazo: a entrega em 2 checkouts, com o plano da raiz inválido ⇒ a recusa diz quais são e o que fazer', () => {
+    const d = disputa();
+    const outro = `${d.wt(0)} c`;
+    g(d.amb.dir, 'worktree', 'add', '-q', '-b', 'fix/GM-20-c', outro);
+    writeFileSync(join(d.amb.dir, rel(0)), '{');
+    const r = d.hook('aprovar', '', { ms: 10 }, {}, d.wt(0));
+    assert.equal(r.ok, false, r.texto);
+    assert.equal(r.procura[0], 'lista:1000', 'a procura roda com orçamento');
+    tem(r.texto, 'plano_invalido', '(a entrega GM-20 está em 2 checkouts (', `${d.wt(0)} em fix/GM-20-b`, `${outro} em fix/GM-20-c`, '): leio da raiz principal; deixe a branch dela em um só)');
+  });
+
+  test('hooks-do-dono-no-prazo: o plano do secundário que não abre, com o da raiz inválido ⇒ a recusa diz qual não abriu, também com orçamento', () => {
+    const d = disputa();
+    writeFileSync(join(d.amb.dir, rel(0)), '{');
+    chmodSync(join(d.wt(0), rel(0)), 0);
+    const r = d.hook('aprovar', 'GM-20', { ms: 10 });
+    tem(r.texto, 'plano_invalido', `(plano.json ilegível em ${join(d.wt(0), rel(0))} (EACCES): leio da raiz principal)`);
   });
 
   test('hooks-do-dono-no-prazo: o git que falha na data ou no config de origin ⇒ a raiz, com a causa, e ninguém mais pergunta', () => {
     const d = disputa({ n: 3 });
     const O = ['origin:null', 'origin:null'];
     const data = d.hook('aprovar', '', { ms: 10, falha: 'log -1' });
-    assert.deepEqual(data.procura, ['lista:1000', ...O, 'data:485']);
+    assert.deepEqual(data.procura, ['lista:1000', ...O, 'data:970']);
     tem(data.texto, 'entregas sem spec aprovada: GM-20 ', 'GM-22', `. Aviso: git log do plano falhou em ${d.amb.dir} (rc 1): leio da raiz; ${FACA}`);
     const origin = d.hook('aprovar', '', { ms: 10, falha: 'for-each-ref' });
     assert.deepEqual(origin.procura, ['lista:1000', 'origin:null']);
