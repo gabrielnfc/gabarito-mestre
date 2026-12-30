@@ -146,14 +146,14 @@
  {
   "nome": "T2s_sem_prazo",
   "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
-  "de": "timeout: prazoMs",
-  "para": "timeout: 0",
+  "de": "stdio: ['ignore', 'pipe', 'pipe'], ...prazo }",
+  "para": "stdio: ['ignore', 'pipe', 'pipe'] }",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"git lento\" test/base-entrega.test.mjs",
   "cwd": "plugins/gabarito-mestre/gates"
  },
  {
   "nome": "T2t_prazo_curto_demais",
-  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
   "de": "export const PRAZO_GIT_PADRAO_MS = 5000;",
   "para": "export const PRAZO_GIT_PADRAO_MS = 500;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"git de 1 s\" test/base-entrega.test.mjs",
@@ -377,7 +377,7 @@
  },
  {
   "nome": "T2ar_prazo_padrao_longo_demais",
-  "arquivo": "plugins/gabarito-mestre/gates/lib/base-entrega.mjs",
+  "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
   "de": "export const PRAZO_GIT_PADRAO_MS = 5000;",
   "para": "export const PRAZO_GIT_PADRAO_MS = 60000;",
   "teste": "node --experimental-strip-types --test --test-name-pattern=\"prazo padrão exportado\" test/base-entrega.test.mjs",

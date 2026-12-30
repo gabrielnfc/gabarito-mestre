@@ -496,7 +496,7 @@ describe('T13 doctor — aprendizado sem destino, onboarding não detectado, sem
     mkdirSync(join(plug, 'scripts'), { recursive: true });
     mkdirSync(join(plug, 'lib'), { recursive: true });
     for (const f of ['harness-doctor.mjs', 'versionamento-check.mjs', 'db-template.mjs']) copyFileSync(join(dirname(SCRIPT), f), join(plug, 'scripts', f));
-    for (const f of ['cli', 'config', 'git', 'datas']) copyFileSync(join(dirname(SCRIPT), '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
+    for (const f of ['cli', 'config', 'git', 'prazo-git', 'datas']) copyFileSync(join(dirname(SCRIPT), '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
     const r = spawnSync(process.execPath, [join(plug, 'scripts', 'harness-doctor.mjs'), '--json'], { cwd: base(), encoding: 'utf8', timeout: 20000 });
     assert.equal(r.status === 0 || r.status === 1, true, r.stderr);
     const saida = JSON.parse(r.stdout);

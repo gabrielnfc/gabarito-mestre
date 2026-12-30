@@ -554,7 +554,7 @@ exec "${real}" "$@"
       mkdirSync(join(plug, 'scripts'), { recursive: true });
       mkdirSync(join(plug, 'lib'), { recursive: true });
       for (const f of ['harness-doctor.mjs', 'versionamento-check.mjs', 'db-template.mjs']) copyFileSync(join(dirname(SCRIPT), f), join(plug, 'scripts', f));
-      for (const f of ['cli', 'config', 'git', 'datas']) copyFileSync(join(dirname(SCRIPT), '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
+      for (const f of ['cli', 'config', 'git', 'prazo-git', 'datas']) copyFileSync(join(dirname(SCRIPT), '..', 'lib', `${f}.mjs`), join(plug, 'lib', `${f}.mjs`));
       if (loopRefs === 'lanca') writeFileSync(join(plug, 'scripts', 'loop-refs.mjs'), 'throw new Error("falha de teste");\n');
       return join(plug, 'scripts', 'harness-doctor.mjs');
     };

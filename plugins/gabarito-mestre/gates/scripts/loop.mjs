@@ -654,7 +654,7 @@ export const falhaDoGit = (raiz) => semGit.get(raiz);
 /** O que o dono faz com esse aviso, para os 2 hooks. `valeu`: o comando foi aceito. */
 export const saidaDoAviso = (valeu) => `${valeu ? 'o comando valeu com o plano da raiz; ' : ''}confira o git e, se há plano da entrega em outro checkout, confira o resultado`;
 
-/** Quanto custou a última leitura do config de origin (ms), a mesma que a procura do plano faz por dentro, sem prazo (lib/config.mjs não o recebe): diz se ela cabe no que resta do orçamento. */
+/** Quanto custou a última leitura do config de origin (ms), a mesma que a procura do plano faz por dentro, lá com o prazo do que resta: diz se ela cabe no que resta do orçamento. */
 let custoDeOrigin = 0;
 function idPadraoMedido(raiz) {
   const t0 = performance.now();
