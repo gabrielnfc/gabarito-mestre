@@ -2449,7 +2449,7 @@ const ITENS_DA_2_9_1 = {
     ['2aa05e57d336', '- **A worktree da task fica na pasta da entr'],
     ['0cc39fe7a896', '- **O `abrir` recusa nome que colide, com `w'],
     ['d6be7592a119', '- **Entrega em outro checkout** (REQ-PAR-1, '],
-    ['71f1cd4331ec', '- **De qual `plano.json` cada comando lê** ('],
+    ['3595c2e9d3e9', '- **De qual `plano.json` cada comando lê** ('],
     ['548dd072efff', '- **O `registro` não commita na branch de ou'],
     ['0656d00bc973', '- **Os leitores acham o plano no checkout da'],
     ['b74147fe1019', '- **O Stop, o relógio, a guarda e o cartão a'],
@@ -2485,7 +2485,7 @@ const ITENS_DA_2_9_1 = {
     ['a38199b3c17c', 'Antes de voltar, integre ou feche as tasks a'],
   ],
   'Limites declarados': [
-    ['0fdb5ea5e01e', '- **O `executar` do `entrega.mjs` lê o plano'],
+    ['ee689fa35ac9', '- **O `executar` do `entrega.mjs` lê o plano'],
     ['341001ed8e3b', '- O Stop de uma sessão com a pasta numa work'],
     ['5a79beff83e4', '- A trava da marca só protege a retirada da '],
     ['dedebb60f49e', '- A corrida da marca foi medida e consertada'],
