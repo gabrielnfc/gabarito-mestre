@@ -11,8 +11,8 @@
  */
 import { test, describe, before } from 'node:test';
 import assert from 'node:assert/strict';
-import { spawn } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
+import { spawn, spawnSync } from 'node:child_process';
+import { closeSync, cpSync, existsSync, mkdirSync, mkdtempSync, openSync, readdirSync, readFileSync, statSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { GATES, GUARDA, eventosDe, montar, rodarBruto } from './_adaptador-helpers.mjs';
@@ -237,6 +237,18 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
       for (const r of rs) assert.deepEqual([r.preso, r.status, r.stdout, r.stderr], [false, 0, '', `gabarito-mestre: ${motivo} (guarda sem decisão, fail-open declarado)\n`]);
       assert.ok(Math.min(...rs.map((r) => r.ms)) < OCIOSO_MS, 'não esperou o prazo');
     }
+    // entrada que dá erro ao ler (descritor aberto só para escrita)
+    const tempos = [];
+    for (let i = 0; i < 3; i++) {
+      const fd = openSync(join(mkdtempSync(join(tmpdir(), 'gm-leitura-fd-')), 'w'), 'w');
+      const t0 = Date.now();
+      const r = spawnSync(process.execPath, [GUARDA], { cwd: repo, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15000 });
+      tempos.push(Date.now() - t0);
+      closeSync(fd);
+      assert.deepEqual([r.status, r.stdout], [0, '']);
+      assert.match(r.stderr, /^gabarito-mestre: stdin ilegível \(EBADF.*\(guarda sem decisão, fail-open declarado\)\n$/);
+    }
+    assert.ok(Math.min(...tempos) < OCIOSO_MS, 'não esperou o prazo');
   });
 
   test('cena-10 UserPromptSubmit pelo prompt-dono.sh: grava a marca do dono; no estouro nada sai em stdout e o prompt não é barrado', async () => {

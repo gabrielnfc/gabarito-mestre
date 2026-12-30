@@ -1780,7 +1780,7 @@ const ehJson = (texto        )          => {
 };
 
 /**
- * Lê a entrada por eventos (`readFileSync(0)` podia ficar preso para sempre). Devolve o texto quando a entrada fecha, ou quando ela para sem fechar mas já é um JSON completo; `null` = estouro.
+ * Lê a entrada por eventos (`readFileSync(0)` às vezes ficava preso com a máquina carregada). Devolve o texto quando a entrada fecha, ou quando ela para sem fechar mas já é um JSON completo; `null` = estouro.
  * Ao vencer o prazo, espera uma volta do laço de eventos antes de decidir: com o processo sem CPU, o prazo vence com a entrada já no cano, e o `setImmediate` só roda depois de ela ser lida.
  */
 function lerEntrada()                         {
