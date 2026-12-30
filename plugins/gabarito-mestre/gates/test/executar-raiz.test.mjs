@@ -769,20 +769,20 @@ test('checkout-em-head-solto-soma: o aviso soma ao de 2 checkouts, cita cada um 
   for (const d of [b, c]) assert.ok(!dosSoltos.includes(d), aviso);
 });
 
-test('checkout-em-head-solto-que-nao-conta: rebase parado de outra entrega ou de task, worktree de task do loop, pasta apagada e a entrega no principal ⇒ roda sem aviso', () => {
-  const cenas = {
-    'rebase de outra entrega': (m) => rebaseParado(m, secundario(m, 'x', OUTRA)),
-    'rebase de branch de task': (m) => { const d = join(m.topo, 'task'); g(m.raiz, 'worktree', 'add', '-q', '-b', `wt/${ID}-T1`, d); rebaseParado(m, d); },
-    'worktree de task do loop': (m) => g(m.raiz, 'worktree', 'add', '-q', '--detach', join(m.raiz, '.harness', 'worktrees', ID, 'T1')),
-    'pasta apagada': (m) => { const d = join(m.topo, 'apagada'); g(m.raiz, 'worktree', 'add', '-q', '--detach', d); renameSync(d, `${d}-movida`); },
-    'entrega no principal': (m, b) => { g(b, 'switch', '-q', '--detach'); g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`); },
-  };
-  for (const montar of Object.values(cenas)) {
+const NAO_CONTA = {
+  'rebase-de-outra-entrega': (m) => rebaseParado(m, secundario(m, 'x', OUTRA)),
+  'rebase-de-branch-de-task': (m) => { const d = join(m.topo, 'task'); g(m.raiz, 'worktree', 'add', '-q', '-b', `wt/${ID}-T1`, d); rebaseParado(m, d); },
+  'worktree-de-task-do-loop': (m) => g(m.raiz, 'worktree', 'add', '-q', '--detach', join(m.raiz, '.harness', 'worktrees', ID, 'T1')),
+  'pasta-apagada': (m) => { const d = join(m.topo, 'apagada'); g(m.raiz, 'worktree', 'add', '-q', '--detach', d); renameSync(d, `${d}-movida`); },
+  'entrega-no-principal': (m, b) => { g(b, 'switch', '-q', '--detach'); g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`); },
+};
+for (const [nome, montar] of Object.entries(NAO_CONTA)) {
+  test(`head-solto-que-nao-conta-${nome}: ⇒ roda sem aviso`, () => {
     const { m, b } = mesclada();
     montar(m, b);
     roda(m);
-  }
-});
+  });
+}
 
 /** A raiz sai da base (HEAD solto, ou `branch`) e a base abre noutro checkout. */
 function baseNoutro(m, branch) {

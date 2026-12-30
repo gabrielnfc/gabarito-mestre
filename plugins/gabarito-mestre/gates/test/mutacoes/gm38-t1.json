@@ -532,7 +532,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
     "de": "!refaz.startsWith('wt/') && idDaBranch(refaz, idPadrao) === c.entrega",
     "para": "!refaz.startsWith('wt/')",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^head-solto-que-nao-conta-rebase-de-outra\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -540,7 +540,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
     "de": "!refaz.startsWith('wt/') && idDaBranch(refaz",
     "para": "idDaBranch(refaz",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^head-solto-que-nao-conta-rebase-de-branch\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -548,7 +548,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
     "de": " || b.caminho.startsWith(dasTasks)",
     "para": "",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^head-solto-que-nao-conta-worktree-de-task\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -556,7 +556,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
     "de": " || !existsSync(join(b.caminho, '.git'))) continue;",
     "para": ") continue;",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^head-solto-que-nao-conta-pasta-apagada\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
@@ -564,7 +564,7 @@
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
     "de": "lido.motivo === 'principal' ? '' :",
     "para": "false ? '' :",
-    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-que-nao-conta\" test/executar-raiz.test.mjs",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^head-solto-que-nao-conta-entrega-no-principal\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
