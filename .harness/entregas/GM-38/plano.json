@@ -202,7 +202,9 @@
   {
    "id": "T6",
    "titulo": "Git com prazo e config lido 1 vez",
-   "deps": [],
+   "deps": [
+    "T7"
+   ],
    "arquivos": [
     "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
     "plugins/gabarito-mestre/gates/lib/config.mjs",
@@ -212,7 +214,12 @@
     "plugins/gabarito-mestre/gates/test/config-prazo.test.mjs",
     "plugins/gabarito-mestre/gates/test/loop-base-entrega.test.mjs",
     "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t6.json",
-    "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t7.json"
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm36-t7.json",
+    "plugins/gabarito-mestre/gates/test/cartao-sessao.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-camada-guarda.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-loop.test.mjs",
+    "plugins/gabarito-mestre/gates/test/harness-doctor-aviso-update.test.mjs",
+    "plugins/gabarito-mestre/gates/test/mutacoes/gm37-t2.json"
    ],
    "reqs": [
     "REQ-GIT-1"
@@ -226,7 +233,9 @@
     "sem-orcamento-igual: sem orçamento, o `git` do loop.mjs e o de lib/git.mjs esperam um git de 7 s até o fim, como hoje; `gitSeguro` é cortado em 5 s. Com o git bom, cada função devolve o valor de hoje em 6 formas de config.",
     "prazo-reexportado-igual: `definirPrazoGit` importado de base-entrega.mjs segue valendo para `worktree list` e passa a valer para o config; os testes de leitores passam sem mudar asserção. A suíte `gates` inteira roda 1 vez com a máquina quieta.",
     "Mutações em gm38-t6.json, no teste novo com --test-name-pattern: T6a `gitSeguro` sem prazo; T6b guarda também a leitura que falhou; T6c prazo vencido vira \"ausente\"; T6d o orçamento não desconta o tempo gasto.",
-    "Mais mutações, no mesmo arquivo: T6e orçamento esgotado abre processo sem limite; T6f `esquecerWorktrees` não esquece o config; T6g o `git` do loop.mjs ganha prazo de 5 s sem orçamento; T6h o erro de prazo sai sem o código `PRAZO_GIT`."
+    "Mais mutações, no mesmo arquivo: T6e orçamento esgotado abre processo sem limite; T6f `esquecerWorktrees` não esquece o config; T6g o `git` do loop.mjs ganha prazo de 5 s sem orçamento; T6h o erro de prazo sai sem o código `PRAZO_GIT`.",
+    "so-guarda-com-orcamento: o config de origin só fica guardado, e só é usado, com orçamento definido; sem orçamento, 2 leituras seguidas do mesmo processo veem a mudança (o painel roda dentro do mod, processo longo).",
+    "escopo-por-descoberta: nos 4 testes de fora muda só a lista fixa de lib/ copiada (entra 'prazo-git'), sem mudar asserção; em gm37-t2.json, T2s, T2t e T2ar são reancoradas e morrem; em loop.mjs, também o comentário de `custoDeOrigin`."
    ],
    "teste_afetado": "cd plugins/gabarito-mestre/gates && node --experimental-strip-types --test --test-concurrency=4 test/config-prazo.test.mjs test/base-entrega.test.mjs test/leitores-plano-checkout.test.mjs test/leitores-sessao-checkout.test.mjs test/loop-base-entrega.test.mjs test/loop-cli.test.mjs test/skills-shell.test.mjs",
    "mutacoes": "plugins/gabarito-mestre/gates/test/mutacoes/gm38-t6.json"
