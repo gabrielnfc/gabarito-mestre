@@ -19,6 +19,9 @@ export function definirOrcamentoGit(totalMs) {
   orcamento = totalMs === undefined ? null : { totalMs, fim: performance.now() + totalMs };
 }
 
+/** Há orçamento definido: é um processo curto, de 1 comando (os hooks do dono e o Stop). */
+export const temOrcamentoGit = () => orcamento !== null;
+
 const vencido = (texto) => Object.assign(new Error(texto), { code: PRAZO_GIT });
 const segundos = (ms) => `${String(Math.round(ms / 100) / 10).replace('.', ',')} s`;
 

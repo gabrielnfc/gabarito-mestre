@@ -150,5 +150,21 @@
     "para": "  if (resta <= 0) throw",
     "teste": "node --experimental-strip-types --test --test-name-pattern \"menos de 1 ms\" test/config-prazo.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6r_guarda_tambem_sem_orcamento",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/config.mjs",
+    "de": "if (!temOrcamentoGit() || typeof",
+    "para": "if (typeof",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"sem orçamento nada fica guardado\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T6s_nunca_guarda",
+    "arquivo": "plugins/gabarito-mestre/gates/lib/prazo-git.mjs",
+    "de": "orcamento !== null;",
+    "para": "false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern \"cena 1\\)\" test/config-prazo.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

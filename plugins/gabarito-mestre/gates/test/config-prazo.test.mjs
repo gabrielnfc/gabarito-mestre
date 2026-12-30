@@ -118,6 +118,20 @@ afterEach(limpar);
 const codigo = (f) => { try { f(); return 'ok'; } catch (e) { return e.code; } };
 
 describe('config-lido-uma-vez', () => {
+  beforeEach(() => definirOrcamentoGit(600_000)); // só quem define orçamento (os hooks) guarda o config
+
+  test('config-lido-uma-vez: sem orçamento nada fica guardado nem se usa o que ficou: no processo longo (o painel, no mod) a leitura seguinte vê a config nova', () => {
+    const r = repo(JSON.stringify(COM_ID('^A-\\d+$')));
+    assert.equal(idPadraoDe(r), '^A-\\d+$');
+    definirOrcamentoGit();
+    for (const id of ['^B-\\d+$', '^C-\\d+$']) {
+      trocar(r, COM_ID(id));
+      assert.equal(idPadraoDe(r), id);
+    }
+    definirOrcamentoGit(600_000);
+    assert.equal(idPadraoDe(r), '^A-\\d+$', 'a leitura sem orçamento não entrou no guardado');
+  });
+
   test('config-lido-uma-vez (cena 1): lerConfigOrigin, idPadraoDe e lerBaseDaEntrega em seguida ⇒ 1 for-each-ref e 1 show de origin, com o valor de cada uma', () => {
     const r = repo(JSON.stringify(COM_ID('^AB-\\d+$')));
     const g = usar(gitFalso());

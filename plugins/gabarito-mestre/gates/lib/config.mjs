@@ -4,7 +4,7 @@ import { join, dirname, basename } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { execFileSync } from 'node:child_process';
 import { PADROES } from './git.mjs';
-import { comPrazoGit, PRAZO_GIT } from './prazo-git.mjs';
+import { comPrazoGit, PRAZO_GIT, temOrcamentoGit } from './prazo-git.mjs';
 
 /** null = ausente · undefined = JSON inválido/ilegível · {} = arquivo vazio (quem chama decide o que fazer com cada um). */
 export function lerJson(caminho) {
@@ -141,11 +141,12 @@ const origens = new Map(); // realpath(raiz) → retorno de `lerOriginDoGit`, s�
 const chaveDaRaiz = (raiz) => { try { return realpathSync(raiz); } catch { return raiz; } };
 
 /**
- * GM-38 T6 (REQ-GIT-1): `lerOriginDoGit` 1 vez por processo e raiz. Só o config lido fica guardado: leitura que falhou ou estourou o prazo, e ref ou arquivo
+ * GM-38 T6 (REQ-GIT-1): `lerOriginDoGit` 1 vez por processo e raiz, só com orçamento definido (lib/prazo-git.mjs). Sem ele relê sempre: o painel vive horas
+ * no processo do mod, e o guardado esconderia dele a config nova. Só o config lido fica guardado: leitura que falhou ou estourou o prazo, e ref ou arquivo
  * ausente ou inválido, que alguém pode reparar no mesmo processo, a próxima pergunta tenta de novo. Sai sempre uma cópia: quem recebe pode mudar o objeto. `esquecerConfigOrigin` (por `esquecerWorktrees`) apaga o guardado.
  */
 function lerRawOrigin(raiz) {
-  if (typeof raiz !== 'string' || raiz === '') return lerOriginDoGit(raiz); // o realpath de '' é o cwd, que não é a raiz consultada
+  if (!temOrcamentoGit() || typeof raiz !== 'string' || raiz === '') return lerOriginDoGit(raiz); // o realpath de '' é o cwd, que não é a raiz consultada
   const chave = chaveDaRaiz(raiz);
   const guardado = origens.get(chave);
   if (guardado !== undefined) return structuredClone(guardado);
