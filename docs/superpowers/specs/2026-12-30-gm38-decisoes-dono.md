@@ -7,4 +7,12 @@ Fonte: mensagens do orquestrador ao dono em 2026-12-30. Dono, literal: "Sim", em
 
 Dito ao dono depois do sim, em 2026-12-30, com convite a discordar, e não como parte da resposta dele: a obrigação de mudar a abordagem vale também quando a task gastou acima do limite do REQ-SOM-2, mesmo antes do 3º limite.
 
-Em aberto, à espera dele: se a guarda barra a chamada cuja entrada não chega inteira (D3 do plano, REQ-GRD-7) e se o `executar` recusa em vez de avisar (D4 do plano, REQ-ENT-3). As tasks T1 e T5 nascem na forma recomendada, atrás de 1 constante; a versão só é publicada com as duas respondidas.
+Segunda resposta, em 2026-12-30. Pergunta: "Posso seguir com os itens 1 a 3 na 2.9.3 e com "sim" para a guarda e para o deploy?". Dono, literal: "Sim, pode seguir com tudo como recomendou".
+
+- **D-G66:** a guarda barra a chamada cuja entrada não chega inteira e fica 2 s sem dado novo (REQ-GRD-7).
+- **D-G67:** o `executar` recusa, e não só avisa, quando o plano difere do que o `decidir` leu, quando o código da entrega não está no que vai subir e quando a raiz está na branch de outra entrega. Custo dito a ele: quem junta por squash e deixa o checkout da entrega aberto fecha o checkout e repete (REQ-ENT-3).
+- **D-G68, para a 2.9.3:** a pendência do painel vira aviso, sem travar; a emenda passa a ser julgada pela Sombra.
+- **D-G69, para a 2.9.3:** decisão reversível, com recomendação escrita e 30 minutos sem resposta, segue pela recomendação, com aviso a ele.
+- **D-G70, para a 2.9.3:** teste do Jev (modelo de decisão de terceiro) só em observação, nos pedidos de permissão da guarda, só neste repositório: opina, não decide.
+
+Seguem com o dono: regra de negócio, dinheiro, segredo, produção e apagar dado.
