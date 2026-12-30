@@ -614,7 +614,8 @@ export function contexto(cwd, flags) {
     try { branch = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch { /* sem branch */ }
     entrega = idDaBranch(branch, idPadraoMedido(raiz)) ?? undefined;
     if (entrega === undefined || !ENTREGA_RE.test(entrega)) {
-      throw new Falha('entrega_nao_inferida', `não achei a entrega na branch "${branch}"; passe --entrega <ID>`);
+      // `raiz` vai no erro, fora do `extra` (não sai na resposta): a lista do `/aprovar` não a pergunta ao git de novo
+      throw Object.assign(new Falha('entrega_nao_inferida', `não achei a entrega na branch "${branch}"; passe --entrega <ID>`), { raiz });
     }
   }
   const dirEntrega = diario.dirEntrega(raiz, entrega);
@@ -3760,7 +3761,7 @@ export function aprovarSpec(cwd, sessao, opcoes = {}) {
       // REQ-APV-1: sem argumento e sem entrega na branch, a recusa lista as entregas ainda sem spec aprovada e o comando de cada uma.
       if (entrega !== undefined || !(e instanceof Falha) || e.erro !== 'entrega_nao_inferida') throw e;
       // GM-36 T6 (REQ-DNO-4): a lista é só das em curso; as terminadas entram na conta, nunca na lista. `/aprovar <ID>` vale para qualquer uma.
-      const raiz = raizPrincipal(cwd);
+      const { raiz } = e;
       const { emCurso, terminadas } = entregasSemAprovacao(raiz, opcoes.orcamentoMs);
       if (semGit.has(raiz)) resolvido.aviso = semGit.get(raiz);
       if (emCurso.length === 0 && terminadas === 0) throw e;

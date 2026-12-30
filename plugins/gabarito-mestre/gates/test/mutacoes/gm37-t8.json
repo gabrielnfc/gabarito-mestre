@@ -1502,5 +1502,13 @@
     "para": "{ totalMs: 1000, restaMs: orcamentoMs, origemMs }",
     "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.a.recusa.do.plano test/loop-base-entrega.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T8o22_a_lista_do_aprovar_pergunta_a_raiz_de_novo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/loop.mjs",
+    "de": "      const { raiz } = e;\n",
+    "para": "      const raiz = raizPrincipal(cwd);\n",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=hooks-do-dono-no-prazo:.800.ms.em.todo.git,.3 test/loop-base-entrega.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
