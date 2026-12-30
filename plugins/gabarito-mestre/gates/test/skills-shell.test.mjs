@@ -2449,7 +2449,7 @@ const ITENS_DA_2_9_1 = {
     ['2aa05e57d336', '- **A worktree da task fica na pasta da entr'],
     ['0cc39fe7a896', '- **O `abrir` recusa nome que colide, com `w'],
     ['d6be7592a119', '- **Entrega em outro checkout** (REQ-PAR-1, '],
-    ['b8231b250466', '- **De qual `plano.json` cada comando lê** ('],
+    ['20a5a9e3001a', '- **De qual `plano.json` cada comando lê** ('],
     ['548dd072efff', '- **O `registro` não commita na branch de ou'],
     ['0656d00bc973', '- **Os leitores acham o plano no checkout da'],
     ['b74147fe1019', '- **O Stop, o relógio, a guarda e o cartão a'],
@@ -2485,7 +2485,9 @@ const ITENS_DA_2_9_1 = {
     ['a38199b3c17c', 'Antes de voltar, integre ou feche as tasks a'],
   ],
   'Limites declarados': [
-    ['f7071e42094c', '- A trava da marca só protege a retirada da '],
+    ['72401f2cfd57', '- **O `executar` do `entrega.mjs` lê o plano'],
+    ['341001ed8e3b', '- O Stop de uma sessão com a pasta numa work'],
+    ['5a79beff83e4', '- A trava da marca só protege a retirada da '],
     ['dedebb60f49e', '- A corrida da marca foi medida e consertada'],
     ['6ac5227cd88b', '- O teste que interrompe a checagem rápida c'],
     ['85b79eeceb27', '- A worktree antiga em HEAD solto é dada a q'],
@@ -2493,7 +2495,7 @@ const ITENS_DA_2_9_1 = {
     ['c8593acc32ac', '- No caminho dos achados do revisor, a workt'],
     ['b875fe492442', '- O painel mostra "integrando T5" para um co'],
     ['f6e5b6ce77d7', '- A 2.8.5 não foi medida: a volta de 2 versõ'],
-    ['b5d899d61fa3', '- A guarda e o `/encerrar` leem o plano da r'],
+    ['23da6d01d3bb', '- A guarda e o `/encerrar` leem o plano da r'],
     ['d6be24fe254b', '- O Stop ainda sai mudo em 2 casos de git pa'],
     ['27bea7b0763d', '- Se o git não consegue listar as worktrees,'],
     ['a5e7ed93dfbf', '- Com o diário da raiz com a cadeia de hash '],
@@ -2503,7 +2505,7 @@ const ITENS_DA_2_9_1 = {
     ['bd30357c2be2', '- Um `.git` que é link simbólico direto para'],
     ['93c40c781a3e', '- O `registro` tem 3 limites, medidos: (1) e'],
     ['77025a689a34', '- O mod não acompanha a entrega cujo plano s'],
-    ['5b89c0dc5bbd', '- Não medidos nesta versão: a spec que a fil'],
+    ['f3424c3dd231', '- Não medidos nesta versão: a spec que a fil'],
     ['38e570163f6d', '- A `volta-2-9-0` precisa da tag `gabarito-m'],
     ['2211574de3bd', '- A fumaça roda os scripts do CLI e os hooks'],
   ],
@@ -2534,6 +2536,12 @@ const itensDe = (trecho) => trecho.split('\n').slice(1).filter((l) => l.trim() !
   return r;
 }, []).map((x) => x.replace(/\s+/g, ' ').trim());
 const hash12 = (t) => hashDoTexto('sha256').update(t).digest('hex').slice(0, 12);
+/** `agora` e `medidos` são listas de `[hash, começo do texto]`: item mudado, novo, tirado, repetido ou fora de ordem cai, e a falha diz qual e o hash novo. */
+const conferirItens = (agora, medidos, onde) => {
+  const fora = (a, b) => a.filter(([h]) => !b.some(([x]) => x === h)).map(([h, t]) => `${h} ${t}`);
+  assert.deepEqual({ mudou_ou_entrou: fora(agora, medidos), como_foi_medido: fora(medidos, agora) }, { mudou_ou_entrou: [], como_foi_medido: [] }, `${onde}: item diferente do que foi medido`);
+  assert.deepEqual(agora.map(([h]) => h), medidos.map(([h]) => h), `${onde}: item repetido ou fora de ordem`);
+};
 /** O resumo da versão (antes da 1ª seção) conta como seção: 'Resumo'. */
 const itensDaSecao = (titulo) => (titulo === 'Resumo' ? itensDe(sec291().split('\n### ')[0]) : itensDe(trechoDoChangelog(sec291(), titulo))).map((t) => [hash12(t), t.slice(0, 70)]);
 
@@ -2544,10 +2552,7 @@ test('changelog-291-frases-medidas: cada item da [2.9.1] está inteiro, como foi
   assert.match(sec, /^## \[2\.9\.1\] — 2026-12-30$/m);
   assert.deepEqual(['Resumo', ...[...sec.matchAll(/^### (.+)$/gm)].map((m) => m[1])], Object.keys(ITENS_DA_2_9_1), 'seções da [2.9.1], na ordem');
   for (const [titulo, medidos] of Object.entries(ITENS_DA_2_9_1)) {
-    const agora = itensDaSecao(titulo);
-    const fora = (a, b) => a.filter(([h]) => !b.some(([x]) => x === h)).map(([h, t]) => `${h} ${t}`);
-    assert.deepEqual({ mudou_ou_entrou: fora(agora, medidos), como_foi_medido: fora(medidos, agora) }, { mudou_ou_entrou: [], como_foi_medido: [] }, `"${titulo}" da [2.9.1]: item diferente do que foi medido`);
-    assert.deepEqual(agora.map(([h]) => h), medidos.map(([h]) => h), `"${titulo}" da [2.9.1]: item repetido ou fora de ordem`);
+    conferirItens(itensDaSecao(titulo), medidos, `"${titulo}" da [2.9.1]`);
   }
   const refs = citados(sec);
   assert.ok(refs.length >= 45, `${refs.length} testes citados`);
@@ -2601,21 +2606,52 @@ test('changelog-291-issues-e-adiado: fecham só as #78, #108 e #112, cada uma co
   }
 });
 
-test('changelog-291-backlog: o que o texto público não diz está em docs/backlog.md, 1 linha cada, e a linha da corrida da marca saiu', () => {
+/** As linhas que a GM-37 escreveu em docs/backlog.md, na ordem: as dela e as da GM-28 que ela marcou como feitas na 2.9.1. Mesma forma e mesma regra de `ITENS_DA_2_9_1`. */
+const LINHAS_DO_BACKLOG_2_9_1 = [
+  ['0ad92b680e27', '| MINOR GM-28 (review final): `gates/scripts/loop.mjs` (`fal'],
+  ['7e708b86b5cb', '| MINOR GM-28 (review final): `gates/scripts/stop-loop.mjs`:'],
+  ['9b19f4fa0fbd', '| GM-37 (2.9.1, corrida da marca): a falha de `gate-restauro'],
+  ['432c46d3c655', '| GM-37 (T1 c3 r2): `relogio.mjs:164` chama `donoDaMarca` se'],
+  ['8e584cd320fb', '| GM-37 (T2 c2 r1, `lib/base-entrega.mjs`): falta teste do `'],
+  ['2bfd18854f88', '| GM-37 (T2 r2): a guarda nega a subagent qualquer comando q'],
+  ['bc3567f5b702', '| GM-37 (T5 r2): `gm37-t5.json` T5bd sai `nao_provada` no `m'],
+  ['b48ce1e74d90', '| GM-37 (T7 c3 r1, `stop-loop.mjs:104`): tirar o `trim` do `'],
+  ['fc8a99c51735', '| GM-37 (T9 c2 r2): `comando-dono.mjs:453` a mutação RV11 sa'],
+  ['68aa37df9a12', '| GM-37 (T10 c3 r2 e c4 r1): `gate-task.mjs:706`, nome de te'],
+  ['89c8746c0f0a', '| GM-37 (T11 r1): `concluir-rapidos.test.mjs`, `rapido-teto-'],
+  ['38ec570d1732', '| GM-37 (T16 r1): `encerrar-acerto.test.mjs` (`prova-gh-trav'],
+  ['78a37725a902', '| GM-37 (T0c r1, `docs/aprendizados/gm37-medicoes/m8-quedas-'],
+  ['3036ae6369da', '| GM-37 (T14 r1, só teste): `_loop-cli-helpers.mjs`, `acharW'],
+  ['a3363388c3f1', '| GM-37 (T15 c2 r1, `loop-aprendizado.mjs`, `registro`): a b'],
+  ['e7ee93374397', '| GM-37 (T9 c2 r2, `comando-dono.mjs`, `secundariosPorArquiv'],
+  ['e35e663c552a', '| GM-37 (T7, medição M7): a ponte e o `loopAtivo` do mod não'],
+  ['cdcf71c764a6', '| GM-37 (T13 c3 r2): `guarda.ts:235`, `plano.json` FIFO em o'],
+  ['7565523c604e', '| GM-37 (T6 r1): `loop-cli-5.test.mjs:1497` (a cena de recus'],
+  ['81cdf65cb6af', '| GM-37 (T8 r2): ler o config de `origin` 1 vez em `lerMundo'],
+  ['fb0387629905', '| GM-37 (T9 c2 r1): `for-each-ref` e `show` do config na pro'],
+  ['2be7d8dbab82', '| GM-37 (T17 r1): `gm37-t17.json` T17b com o `para` que comm'],
+  ['7f42ab125e11', '| GM-37 (limpeza de mutações): 73 mutações têm `de` que não '],
+  ['d9be18723368', '| GM-37 (guarda parada no stdin, prioridade alta): a guarda '],
+  ['86e6309bc568', '| GM-37 (CI Linux, teste dos sinais): `concluir-rapidos.test'],
+  ['fbce3b3448e8', '| GM-37 (testes que caíram no integrar): `dois-assumir-um-ga'],
+  ['abd40550988e', '| GM-37 (2.9.2): o Stop gravou `loop.parar` `sem_progresso` '],
+  ['569559e8673a', '| GM-37 (T0c, M8): `m8-quedas-sob-carga.md` e as 3 quedas qu'],
+  ['5fa2680ad55f', '| GM-37 (higiene de testes da 2.9.0): 12 entradas de `gm28-t'],
+  ['0dfbf3d11c00', '| GM-37 (caminho do deploy, prioridade alta): `entrega.mjs`,'],
+  ['72c4b0b459d8', '| GM-37 (review final, MINOR 2): `gates/lib/restauro.mjs`, `'],
+  ['06dc0e4e5d88', '| GM-37 (review final, MINOR 3): `gates/test/fumaca-gm37.tes'],
+  ['4ffcf555d09c', '| GM-37 (review final, MINOR 4): `gates/test/fumaca-gm37.tes'],
+  ['a89a65cda101', '| GM-37 (review final, MINOR 5): `gates/scripts/loop.mjs`, `'],
+];
+const ehLinhaDaGm37 = (x) => /^\| GM-37 /.test(x) || /^\| MINOR GM-28 .*\*\*Feito (?:em parte )?na 2\.9\.1\*\*/.test(x);
+
+test('changelog-291-backlog: o que o texto público não diz está em docs/backlog.md, cada linha inteira, como foi escrita, na ordem, sem linha a mais nem a menos; a linha da corrida da marca saiu', () => {
   const linhas = backlogDaRaiz().split('\n').filter((x) => x.startsWith('| '));
   assert.ok(!linhas.some((x) => /^\| Flaky GM-32 \(suíte final\): gate-restauro\.test\.mjs:1009 corrida-marca-morta-simultanea-so-um-mede/.test(x)), 'a linha da corrida da marca segue como instável');
-  const novas = linhas.filter((x) => /^\| GM-37 /.test(x));
-  assert.equal(novas.length, 27, `${novas.length} linhas da GM-37`);
+  const novas = linhas.filter(ehLinhaDaGm37).map((x) => x.replace(/\s+/g, ' ').trim());
+  conferirItens(novas.map((x) => [hash12(x), x.slice(0, 70)]), LINHAS_DO_BACKLOG_2_9_1, 'docs/backlog.md');
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-37 citam caminho da máquina, nome de projeto ou PBI');
-  for (const re of [
-    /^\| GM-37 \(2\.9\.1, corrida da marca\): .*era defeito do produto/, /^\| GM-37 \(T1 c3 r2\): `relogio\.mjs:164`/, /^\| GM-37 \(T2 c2 r1, `lib\/base-entrega\.mjs`\)/, /^\| GM-37 \(T2 r2\): a guarda nega a subagent/,
-    /^\| GM-37 \(T5 r2\): `gm37-t5\.json` T5bd/, /^\| GM-37 \(T7 c3 r1, `stop-loop\.mjs:104`\)/, /^\| GM-37 \(T9 c2 r2\): `comando-dono\.mjs:453`/, /^\| GM-37 \(T10 c3 r2 e c4 r1\)/,
-    /^\| GM-37 \(T11 r1\): `concluir-rapidos\.test\.mjs`/, /^\| GM-37 \(T16 r1\): `encerrar-acerto\.test\.mjs`/, /^\| GM-37 \(T0c r1, `docs\/aprendizados\/gm37-medicoes\/m8-quedas-sob-carga\.md`\)/, /^\| GM-37 \(T14 r1, só teste\)/, /^\| GM-37 \(T15 c2 r1, `loop-aprendizado\.mjs`, `registro`\)/, /^\| GM-37 \(T9 c2 r2, `comando-dono\.mjs`, `secundariosPorArquivo`\)/, /^\| GM-37 \(T7, medição M7\)/, /^\| GM-37 \(T13 c3 r2\): `guarda\.ts:235`/, /^\| GM-37 \(T6 r1\): `loop-cli-5\.test\.mjs:1497`/, /^\| GM-37 \(T8 r2\): ler o config de `origin` 1 vez/,
-    /^\| GM-37 \(T9 c2 r1\): `for-each-ref` e `show`/, /^\| GM-37 \(T17 r1\): `gm37-t17\.json` T17b/, /^\| GM-37 \(limpeza de mutações\): 73 mutações têm/, /^\| GM-37 \(guarda parada no stdin, prioridade alta\)/,
-    /^\| GM-37 \(2\.9\.2\): o Stop gravou `loop\.parar` `sem_progresso`/, /^\| GM-37 \(T0c, M8\): `m8-quedas-sob-carga\.md`/, /^\| GM-37 \(CI Linux, teste dos sinais\): `concluir-rapidos\.test\.mjs` \(SIGTERM e SIGINT\) caiu em 5 runs/, /^\| GM-37 \(testes que caíram no integrar\): `dois-assumir-um-ganha`/, /^\| GM-37 \(higiene de testes da 2\.9\.0\)/,
-  ]) assert.equal(linhas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
-  assert.match(linhas.find((x) => /^\| GM-37 \(guarda parada no stdin/.test(x)), /na sonda, com o pai em `spawnSync`, 3 presas em 120 \(base 1 de 60, T13 2 de 60\); com o pai assíncrono, 0 em 120/);
 });
 
 test('texto-da-2-9-1-readme: o README diz a 2.9.1 em 1 parágrafo, depois do da 2.9.0, com o que fecha, e aponta o CHANGELOG [2.9.1]', () => {
