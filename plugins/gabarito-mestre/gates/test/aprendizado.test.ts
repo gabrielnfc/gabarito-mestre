@@ -241,6 +241,25 @@ describe('paraDestino', () => {
     const lista = [v({}, 3), v({}, 1), v({}, 2)];
     assert.deepEqual(paraDestino(lista, 'instantaneo').map((x) => x.seq), [3, 1, 2]);
   });
+  test('issue-226-para-destino: a correção recebe as de implementador e as dela, na ordem de entrada; nunca revisor, instantaneo, spec nem M', () => {
+    const lista = [
+      v({ entra_em: ['brief:implementador'] }, 6), v({ entra_em: ['brief:correcao'] }, 2), v({ entra_em: ['brief:revisor'] }, 5),
+      v({ entra_em: ['instantaneo', 'spec'] }, 4), v({ status: 'M', evidencia: {}, entra_em: ['brief:implementador', 'brief:correcao'] }, 7),
+      v({ entra_em: ['instantaneo', 'brief:implementador'] }, 3),
+    ];
+    assert.deepEqual(paraDestino(lista, 'brief:correcao').map((x) => x.seq), [6, 2, 3]);
+  });
+  test('correcao-sem-repetir: regra com os dois destinos entra 1 vez; os outros destinos seguem exatos, com os mesmos objetos', () => {
+    const lista = [
+      v({ entra_em: ['brief:correcao', 'brief:implementador'] }, 4), v({ entra_em: ['brief:implementador', 'instantaneo'] }, 3),
+      v({ entra_em: ['brief:correcao'] }, 2), v({ entra_em: ['brief:revisor'] }, 1),
+    ];
+    assert.deepEqual(paraDestino(lista, 'brief:correcao'), [lista[0], lista[1], lista[2]]);
+    assert.deepEqual(paraDestino(lista, 'brief:implementador'), [lista[0], lista[1]], 'o implementador não recebe as que são só da correção');
+    assert.deepEqual(paraDestino(lista, 'brief:revisor'), [lista[3]]);
+    assert.deepEqual(paraDestino(lista, 'instantaneo'), [lista[1]]);
+    assert.deepEqual(paraDestino(lista, 'spec'), []);
+  });
 });
 
 describe('lerAprendizados (árvore real)', () => {
