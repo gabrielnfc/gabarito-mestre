@@ -166,5 +166,37 @@
     "para": "    emitir(negar(MSG_ESTOURO));",
     "teste": "node --test --test-name-pattern=cena-4 test/guarda-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "R2a_espera_dois_prazos",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "        const texto = lido();\n",
+    "para": "        if (!entrada.jaVenceu) { entrada.jaVenceu = true; armar(); return; }\n        const texto = lido();\n",
+    "teste": "node --test --test-name-pattern=cena-3 --test-name-pattern=cena-4 --test-name-pattern=cena-5 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5v_espera_depois_do_fechamento",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "entrada.on('end', () => terminar(lido()));",
+    "para": "entrada.on('end', () => setTimeout(() => terminar(lido()), 1500));",
+    "teste": "node --test --test-name-pattern=cena-7 --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5w_espera_depois_do_erro",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "      recusar(e);",
+    "para": "      setTimeout(() => recusar(e), 1500);",
+    "teste": "node --test --test-name-pattern=cena-9 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5x_prazo_cresce_a_cada_pedaco",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "prazo = setTimeout(vencer, OCIOSO_MS);",
+    "para": "prazo = setTimeout(vencer, OCIOSO_MS * (partes.length || 1));",
+    "teste": "node --test --test-name-pattern=cena-6 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]

@@ -6,6 +6,7 @@
  *
  * Carga da máquina não derruba cena com a saída certa:
  * - o valor do prazo (2 s) é lido pela sonda no instante em que a guarda o arma, não pelo relógio de parede;
+ * - quantas vezes a guarda esperou é contado pelos prazos armados (`confereOsPrazos`): esperar 2 prazos antes de decidir derruba a cena sem depender de tempo;
  * - teto de tempo é o limite do hook (5 s), na melhor de 3 rodadas, ou desconta a partida do processo (conta do último prazo armado, ou de uma chamada pequena);
  * - a saída vale para todas as rodadas. Cena em que o pai entrega em hora marcada é refeita só quando o próprio pai registrou que entregou tarde (`emDia`).
  *
@@ -113,10 +114,16 @@ async function emDia(cena) {
 /** Folga entre a entrega e a hora em que a guarda estouraria. */
 const FOLGA_MS = 200;
 
-/** Entrada que o pai nunca fecha: todo prazo armado é o de 2 s, a guarda esperou por ele e respondeu dentro do limite do hook. */
-function confereOPrazo(rs) {
+/**
+ * A guarda arma 1 prazo de 2 s na partida e mais 1 por pedaço que chega, e nenhum outro. `pedacos` é exato para as entradas pequenas daqui: escritas de uma vez,
+ * chegam numa leitura só (menos de 1 KB, e a leitura é de 64 KB).
+ */
+const confereOsPrazos = (r, pedacos) => assert.deepEqual(r.prazos, Array(1 + pedacos).fill(OCIOSO_MS), `prazos armados com ${pedacos} pedaço(s)`);
+
+/** Entrada que o pai nunca fecha: a guarda esperou só o prazo do último dado e respondeu dentro do limite do hook. */
+function confereOPrazo(rs, pedacos) {
   for (const r of rs) {
-    assert.ok(r.prazos.length > 0 && r.prazos.every((ms) => ms === OCIOSO_MS), `prazos armados: ${r.prazos}`);
+    confereOsPrazos(r, pedacos);
     assert.ok(r.ms >= OCIOSO_MS, `não esperou o prazo: ${r.ms} ms`);
   }
   const melhor = Math.min(...rs.map((r) => r.ms));
@@ -230,7 +237,7 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
     for (const [papel, esperado] of casos) {
       const rs = await vezes(3, () => chamar(semFechar(envelope('Bash', { command: PSQL }, papel)), { comSonda: true }));
       for (const r of rs) assert.deepEqual([r.preso, r.status, r.stdout, r.stderr], [false, 0, esperado, '']);
-      confereOPrazo(rs);
+      confereOPrazo(rs, 1);
     }
   });
 
@@ -241,7 +248,7 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
         assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ESTOURO]);
         assert.equal(r.stderr, `gabarito-mestre: ${MOTIVO_ESTOURO}\n`);
       }
-      confereOPrazo(rs);
+      confereOPrazo(rs, corpo() === '' ? 0 : 1);
     });
   }
 
@@ -257,8 +264,10 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
         antes = Date.now();
       }
       p.stdin.end();
-    }));
+    }, { comSonda: true }));
     assert.deepEqual([r.preso, r.status, r.stdout], [false, 0, ASK_PSQL]);
+    // só o valor: com a máquina carregada, 2 pedaços podem chegar numa leitura
+    assert.ok(r.prazos.length > 1 && r.prazos.every((ms) => ms === OCIOSO_MS), `o prazo não muda com o número de pedaços: ${r.prazos}`);
     assert.ok(r.ms >= 6000);
   });
 
@@ -269,7 +278,9 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
     const pisos = [];
     const desdeOPrazo = [];
     for (let i = 0; i < 3; i++) {
-      pisos.push((await chamar(inteira(pequena), { comSonda: true })).ms);
+      const piso = await chamar(inteira(pequena), { comSonda: true });
+      confereOsPrazos(piso, 1); // fechou: decide sem armar mais nada
+      pisos.push(piso.ms);
       const r = await chamar(inteira(grande), { comSonda: true });
       assert.equal(r.preso, false);
       assert.equal(JSON.parse(r.stdout).hookSpecificOutput.permissionDecision, 'deny');
@@ -294,6 +305,7 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
     for (const [texto, motivo] of casos) {
       const rs = await vezes(3, () => chamar(inteira(texto), { comSonda: true }));
       for (const r of rs) assert.deepEqual([r.preso, r.status, r.stdout, r.stderr], [false, 0, '', `gabarito-mestre: ${motivo} (guarda sem decisão, fail-open declarado)\n`]);
+      for (const r of rs) confereOsPrazos(r, texto === '' ? 0 : 1);
       assert.ok(Math.min(...rs.map((r) => r.desdeOPrazo)) < OCIOSO_MS, 'não esperou o prazo');
     }
     // entrada que dá erro ao ler (descritor aberto só para escrita)
@@ -301,11 +313,12 @@ describe('a guarda lê a entrada sem ficar presa (dist/guarda.js real)', { concu
     for (let i = 0; i < 3; i++) {
       const fd = openSync(join(mkdtempSync(join(tmpdir(), 'gm-leitura-fd-')), 'w'), 'w');
       const r = spawnSync(process.execPath, [`--import=${sonda}`, GUARDA], { cwd: repo, stdio: [fd, 'pipe', 'pipe'], encoding: 'utf8', timeout: 15000 });
-      const { ultimo, resto } = lerSonda(r.stderr);
+      const { prazos, ultimo, resto } = lerSonda(r.stderr);
       tempos.push(Date.now() - ultimo);
       closeSync(fd);
       assert.deepEqual([r.status, r.stdout], [0, '']);
       assert.match(resto, /^gabarito-mestre: stdin ilegível \(EBADF.*\(guarda sem decisão, fail-open declarado\)\n$/);
+      confereOsPrazos({ prazos }, 0);
     }
     assert.ok(Math.min(...tempos) < OCIOSO_MS, 'não esperou o prazo');
   });
