@@ -150,5 +150,13 @@
     "para": "if (NO_ESTOURO === 'avisa') aviso(",
     "teste": "node --test --test-name-pattern=cena-11 test/guarda-leitura.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T5t_estouro_segue_para_a_classificacao",
+    "arquivo": "plugins/gabarito-mestre/gates/dist/guarda.js",
+    "de": "    emitir(negar(MSG_ESTOURO));\n    return;",
+    "para": "    emitir(negar(MSG_ESTOURO));",
+    "teste": "node --test --test-name-pattern=cena-4 test/guarda-leitura.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
