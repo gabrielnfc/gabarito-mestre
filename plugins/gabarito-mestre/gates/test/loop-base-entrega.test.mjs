@@ -931,17 +931,17 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
     const so = (t) => planoDe([{ id: t, deps: [], arquivos: ['src/b1.txt'] }], B);
     const [naRaiz, emB] = [so('T8'), so('T7')];
     const estados = {
-      'o de B não é um plano': ['plano_invalido', (c) => { commitarPlano(c.b, '{', novo); commitarPlano(c.amb.dir, naRaiz, velho); }],
-      'o de B não abre': ['T8', (c) => { commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, velho); chmodSync(join(c.b, REL_B), 0); }],
       '2 secundários': ['T8', (c) => { commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, velho); }, { n: 2 }],
       'o idPadrao de origin não vê B': ['T8', (c) => { comOrigin(c.amb, { fluxo: { idPadrao: '[A-Z]+-\\d' } }); commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, velho); }],
-      'o de B é mais novo': ['T7', (c) => { commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, velho); }],
-      'o da raiz é mais novo': ['T8', (c) => { commitarPlano(c.b, emB, velho); commitarPlano(c.amb.dir, naRaiz, novo); }],
       'a mesma data': ['T8', (c) => { commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, novo); }],
       'o de B sem commit': ['T8', (c) => { escreverJson(join(c.b, REL_B), emB); commitarPlano(c.amb.dir, naRaiz, velho); }],
+      'o da raiz é mais novo': ['T8', (c) => { commitarPlano(c.b, emB, velho); commitarPlano(c.amb.dir, naRaiz, novo); }],
       'o da raiz sem commit': ['T8', (c) => { commitarPlano(c.b, emB, novo); escreverJson(join(c.amb.dir, REL_B), naRaiz); }],
+      'o de B é mais novo': ['T7', (c) => { commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, velho); }],
       'só em B': ['T7', (c) => commitarPlano(c.b, emB, novo)],
       'só na raiz': ['plano_invalido', (c) => { rmSync(join(c.b, REL_B)); commitarPlano(c.amb.dir, '{', velho); }],
+      'o de B não é um plano': ['plano_invalido', (c) => { commitarPlano(c.b, '{', novo); commitarPlano(c.amb.dir, naRaiz, velho); }],
+      'o de B não abre': ['T8', (c) => { commitarPlano(c.b, emB, novo); commitarPlano(c.amb.dir, naRaiz, velho); chmodSync(join(c.b, REL_B), 0); }],
     };
     for (const [nome, [certo, preparar, opcoes = {}]] of Object.entries(estados)) {
       const c = cena(opcoes);
@@ -956,20 +956,26 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
     }
   });
 
-  test('hooks-do-dono-no-prazo: a recusa do plano diz de que checkout leu e por quê, também com orçamento', () => {
-    const recusado = (vence) => {
-      const c = cena();
-      if (vence === 'sem commit') escreverJson(join(c.b, REL_B), PLANO_B); else commitarPlano(c.b, vence === 'b' ? '{' : PLANO_B, '2026-04-01T00:00:00Z');
-      commitarPlano(c.amb.dir, vence === 'b' ? PLANO_B : '{', { b: '2026-03-01T00:00:00Z', 'mesma data': '2026-04-01T00:00:00Z' }[vence] ?? '2026-05-01T00:00:00Z');
-      esquecerWorktrees();
-      try { return { a: c.amb.dir, b: c.b, m: ler(c.amb, B, { orcamentoMs: 600_000 }).r }; } finally { esquecerWorktrees(); }
-    };
-    for (const vence of ['sem commit', 'mesma data']) {
+  /** A recusa, com orçamento, de quando o plano que vale não é um plano: ela diz de onde leu e por quê. */
+  const recusado = (vence, opcoes = {}) => {
+    const c = cena();
+    if (vence === 'sem commit') escreverJson(join(c.b, REL_B), PLANO_B); else commitarPlano(c.b, vence === 'b' ? '{' : PLANO_B, '2026-04-01T00:00:00Z');
+    commitarPlano(c.amb.dir, vence === 'b' ? PLANO_B : '{', { b: '2026-03-01T00:00:00Z', 'mesma data': '2026-04-01T00:00:00Z' }[vence] ?? '2026-05-01T00:00:00Z');
+    esquecerWorktrees();
+    try { return { a: c.amb.dir, b: c.b, m: ler(c.amb, B, { orcamentoMs: 600_000, ...opcoes }).r }; } finally { esquecerWorktrees(); }
+  };
+
+  test('hooks-do-dono-no-prazo: no empate a recusa diz que leu o da raiz e que o outro difere', () => {
+    for (const vence of ['mesma data', 'sem commit']) {
       const empate = recusado(vence);
       tem(empate.m, 'plano_invalido: ', `(plano lido: o de ${empate.a}; o plano.json de ${empate.b} difere e tem a mesma data de commit (ou nenhuma))`);
     }
+  });
+
+  test('hooks-do-dono-no-prazo: a recusa do plano diz de que checkout leu e por quê, também com orçamento', () => {
     const raiz = recusado('raiz');
     tem(raiz.m, 'plano_invalido: ', `(plano lido: o de ${raiz.a}, de commit mais recente; o plano.json de ${raiz.b} difere)`);
+    tem(recusado('raiz', { origemMs: 600_000 }).m, 'plano_invalido: ', '(a procura do plano entre os checkouts não coube em 600 s: leio da raiz)');
     const deB = recusado('b');
     tem(deB.m, 'plano_invalido: ', ` no checkout ${deB.b} (plano lido: o de ${deB.b}, de commit mais recente; o plano.json de ${deB.a} difere)`);
   });
@@ -986,6 +992,10 @@ describe('hooks-do-dono-no-prazo: a escolha do plano entre os checkouts', () => 
       assert.deepEqual([ler(d.amb, id(1), L).git > 0, ler(outra.amb, id(0), L).git > 0], [true, true], 'outra entrega e outra raiz perguntam');
       const nova = ler(d.amb, id(0), {});
       assert.deepEqual([nova.r, nova.git > 0], ['T1,T2', true], 'quem não pede a lembrança pergunta');
+      assert.equal(ler(d.amb, id(1), { orcamentoMs: 600_000 }).r, 'T1');
+      const falha = { ...d.amb, env: { ...d.amb.env, GIT_FALHAR: 'log -1' } };
+      assert.equal(ler(falha, id(0), L).r, 'T1,T2');
+      assert.deepEqual(ler(d.amb, id(1), L), { r: 'T1', git: 0 }, 'o git que falhou depois não troca a escolha já feita');
     } finally { esquecerWorktrees(); }
   });
 
