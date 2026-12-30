@@ -2152,7 +2152,7 @@ test('t36-achados-versao-nao-e-arquivo-e-caminho-normaliza (r1 MINOR-6): "2.1.0"
 });
 
 test('t36-tokens-so-de-custo-medicao-com-task (r1 MINOR-1): custo.medicao SEM task não conta para a task (nenhum produtor grava task hoje; só o tempo freia)', () => {
-  const custo = (n: number, extra: Record<string, unknown>): Evento => at(1, 'custo.medicao', { input_tokens: n, output_tokens: 0, cache_creation: 0, ...extra });
+  const custo = (n: number, extra: Record<string, unknown>): Evento => at(String(extra.task).startsWith('I') ? 300 : 500, 'custo.medicao', { input_tokens: n, output_tokens: 0, cache_creation: 0, ...extra });
   const integradas = [custo(1000, { task: 'I1' }), custo(1000, { task: 'I2' }), custo(1000, { task: 'I3' })];
   const semTask = fl([...base(), ...integradas, ...gasto(5), custo(9_000_000, {}), custo(9_000_000, { agente: 'subagent:x' })]);
   assert.equal(semTask.freio, null, 'medição do agente, sem task, não vira tokens da task');
@@ -2206,6 +2206,8 @@ const noTetoEm = (t: string, m0: number, d: number): Evento[] => [
   at(m0 + d + 3, 'task.iniciada', { task: t, papel: 'correcao' }), at(m0 + d + 3 + d, 'task.concluida', { task: t, sha: 'abd' }),
   at(m0 + 2 * d + 4, 'task.iniciada', { task: t, papel: 'revisor' }), at(m0 + 2 * d + 5, 'review.veredito', { task: t, veredito: 'REPROVADO', rodada: 2, major: 1, blocker: 0 }),
 ];
+/** Minuto da medição de tokens, na ordem do diário: a das integradas depois delas, a da T no fim (um `ts` que volta criaria um vão falso, GM-38 T2). */
+const minDoCusto = (t: string): number => (t === 'T' ? 20_000 : 350);
 const planoFreio = plano(['I1'], ['I2'], ['I3'], ['T']);
 /** Os eventos na ordem do array (seq = posição): o teste descreve o diário, não a numeração. */
 const fl = (evs: Evento[], t = 'T') => freioDaLiberacao(planoFreio, evs.map((e, k) => ({ ...e, seq: k + 1 })), t);
@@ -2224,7 +2226,7 @@ test('t36-orcamento-estourado-vai-ao-dono: tempo da task acima de 4,5× a median
   assert.ok(!/\n/.test(alto.freio?.resumo ?? ''), '1 linha');
 });
 test('t36-orcamento-tempo-ou-tokens: tokens medidos acima de 4,5× a mediana de tokens das integradas freiam sozinhos, com o tempo dentro do limite', () => {
-  const custo = (t: string, n: number): Evento => at(1, 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0, cache_read: 999_999_999 });
+  const custo = (t: string, n: number): Evento => at(minDoCusto(t), 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0, cache_read: 999_999_999 });
   const tok = (n: number) => fl([...base(), custo('I1', 1000), custo('I2', 1000), custo('I3', 1000), ...gasto(5), custo('T', n)]);
   assert.equal(tok(4500).freio, null, '4,5× exato não passa; cache_read não conta');
   const f = tok(4501);
@@ -2253,13 +2255,17 @@ const planoArq = (n: Record<string, number>): Plano => ({ entrega: 'GM-10', task
 const flArq = (p: Plano, evs: Evento[], t = 'T') => freioDaLiberacao(p, evs.map((e, k) => ({ ...e, seq: k + 1 })), t);
 /** Integradas I1..In com `min` minutos medidos cada (implementador `min - 1` e revisor 1). */
 const medidas = (min: number, n: number): Evento[] => Array.from({ length: n }, (_, i) => integradaEm(`I${i + 1}`, 100 * i, min - 1, 1)).flat();
-/** A task T gastou `min` minutos numa passada só. */
-const gastouMin = (min: number): Evento[] => [at(5000, 'task.iniciada', { task: 'T', papel: 'implementador' }), at(5000 + min, 'task.concluida', { task: 'T', sha: 'abc' })];
+/** A task T gastou `min` minutos numa passada só, com um evento da entrega a cada 30 min (sem eles, mais de 60 min de silêncio saem da conta, GM-38 T2). */
+const gastouMin = (min: number): Evento[] => [
+  at(5000, 'task.iniciada', { task: 'T', papel: 'implementador' }),
+  ...Array.from({ length: Math.ceil(min / 30) - 1 }, (_, i) => at(5000 + 30 * (i + 1), 'custo.medicao', { agente: 'subagent:x' })),
+  at(5000 + min, 'task.concluida', { task: 'T', sha: 'abc' }),
+];
 /** Integrada sem nenhum tempo medido (todos os eventos no mesmo instante). */
 const semTempo = (t: string): Evento[] => [
-  at(0, 'task.iniciada', { task: t, papel: 'implementador' }), at(0, 'task.concluida', { task: t, sha: 'abc' }),
-  at(0, 'task.iniciada', { task: t, papel: 'revisor' }), at(0, 'review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }),
-  at(0, 'task.integrada', { task: t, sha: 'def' }),
+  at(300, 'task.iniciada', { task: t, papel: 'implementador' }), at(300, 'task.concluida', { task: t, sha: 'abc' }),
+  at(300, 'task.iniciada', { task: t, papel: 'revisor' }), at(300, 'review.veredito', { task: t, veredito: 'APROVADO', rodada: 1, major: 0, blocker: 0 }),
+  at(300, 'task.integrada', { task: t, sha: 'def' }),
 ];
 
 test('orcamento-solta-a-87: mediana 5,1 min e 8 arquivos; task de 37,4 min e 29 arquivos ⇒ sem freio; com 3 vezes a mediana, a mesma cena freava', () => {
@@ -2301,7 +2307,7 @@ test('orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nen
   assert.equal(flArq(p, [...dois, ...gastouMin(60)]).freio, null, 'limite 4,5 × 10 × √(6÷3) = 63,6 min');
   assert.equal(flArq(p, [...dois, ...gastouMin(64)]).freio?.motivo, 'orcamento_estourado');
   // a mediana de tokens só olha as integradas com tokens: I1 (2 arquivos) e I2 (4) com 1000, I3 e I4 sem
-  const custo = (t: string, n: number): Evento => at(1, 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0 });
+  const custo = (t: string, n: number): Evento => at(minDoCusto(t), 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0 });
   const tok = (n: number) => flArq(p, [...dois, custo('I1', 1000), custo('I2', 1000), custo('T', n)]).freio;
   assert.equal(tok(6363), null, 'limite 4,5 × 1000 × √(6÷3) = 6363,96 tokens');
   assert.equal(tok(6364)?.motivo, 'orcamento_estourado');
@@ -2318,7 +2324,7 @@ test('orcamento-mediana-das-mesmas: integrada sem tempo medido não entra em nen
   assert.match(fSub?.resumo ?? '', /2251 tokens.*arquivos: 4 na task, 16 na mediana.*limite 2250 tokens/, 'o resumo de tokens diz os arquivos da mediana de tokens');
 });
 // ── varredura de linhas do orçamento (review r2 da T5): cada troca entre tempo e tokens, cada padrão e cada resumo tem o caso que cai sem ele ───────────
-const custoDe = (t: string, n: number): Evento => at(1, 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0 });
+const custoDe = (t: string, n: number): Evento => at(minDoCusto(t), 'custo.medicao', { task: t, input_tokens: n, output_tokens: 0, cache_creation: 0 });
 /** Integradas I1.. com os minutos de `mins`, na ordem dada. */
 const medidasDe = (mins: number[]): Evento[] => mins.flatMap((m, i) => integradaEm(`I${i + 1}`, 100 * i, m - 1, 1));
 test('orcamento-mediana-ordena: a mediana de tempo e a de tokens vêm da lista ordenada por valor, não pela ordem do diário nem pelo texto do número', () => {
