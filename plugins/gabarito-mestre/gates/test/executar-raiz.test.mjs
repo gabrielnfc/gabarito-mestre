@@ -861,3 +861,369 @@ test('avisos-nao-se-perdem: a recusa leva o aviso da config; o evento que não g
   assert.match(r.aviso_raiz, /^entrega_fora_da_raiz: /);
   semEfeito(m2, antes);
 });
+
+// ───────────── correção da rodada 2: leitura que falha nunca vira resposta ─────────────
+
+const QUEBRA = 'echo "fatal: quebrou" >&2; exit 128';
+/** O corpo do git de mentira que age só na `vez`-ésima vez. */
+const soNa = (vez, corpo = QUEBRA) => `[ "$n" -eq ${vez} ] && { ${corpo}; }`;
+
+/**
+ * A mesclada com o plano do checkout mais novo (1 task a mais) e o merge dele na raiz mantendo o plano velho: o código está contido, e só a data dos 2 planos barra o deploy.
+ */
+function planoVelhoNaRaiz() {
+  const { m, b } = mesclada();
+  commitar(b, { [PLANO]: planoTxt(['T1', 'TB2']) }, 'task nova', 9);
+  g(m.raiz, 'merge', '-q', '-s', 'ours', '--no-edit', `enabler/${ID}-b`);
+  return { m, b };
+}
+/** A mesclada com o plano do checkout mudado e sem commit: o empate da cena-18. */
+function planoSujoNoCheckout() {
+  const { m, b } = mesclada();
+  writeFileSync(join(b, PLANO), planoTxt(['T1', 'TB2']));
+  return { m, b };
+}
+/** Plano na raiz, registro só no checkout da entrega. */
+function registroSoNoCheckout() {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(), 'entrega');
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']) }, 'plano copiado');
+  diarioDe(m);
+  return { m, b };
+}
+/** Tira a permissão de `alvo` durante `fn`. */
+function trancado(alvo, fn) { chmodSync(alvo, 0o000); try { fn(); } finally { chmodSync(alvo, 0o755); } }
+
+const LOGS = {
+  'so-no-1o': [soNa(1), 2, /diferem/],
+  'so-no-2o': [soNa(2), 2, /diferem/],
+  'nos-dois': [`[ "$n" -le 2 ] && { ${QUEBRA}; }`, 2, /diferem/],
+  sempre: [QUEBRA, 3, /fatal: quebrou/],
+  parado: ['exec sleep 30', 3, /ETIMEDOUT/],
+};
+for (const [nome, [corpo, usosMin, causa]] of Object.entries(LOGS)) {
+  for (const forma of nome === 'parado' ? ['recusa'] : ['recusa', 'avisa']) {
+    test(`empate-falso-${nome}-${forma}: plano velho na raiz e o git log dos planos que não responde (${nome}) ⇒ plano_nao_conferido, nada roda; repetido, plano_divergente`, async () => {
+      const { m } = planoVelhoNaRaiz();
+      const antes = bytesDoDiario(m);
+      const falso = gitFalso('log', corpo);
+      const r = await emProcesso(m, { formaDaRaiz: forma }, falso.env);
+      assert.ok(falso.usos() >= usosMin, `${nome}: o git de mentira agiu ${falso.usos()} vezes`);
+      assert.equal(r.erro, 'plano_nao_conferido', JSON.stringify(r));
+      assert.match(r.mensagem, causa);
+      assert.match(r.mensagem, /nada foi rodado nem gravado; repita/);
+      assert.doesNotMatch(JSON.stringify(r), /mesma data de commit/, 'não afirma o empate que não conferiu');
+      semEfeito(m, antes);
+      if (forma === 'recusa') recusa(m, 'plano_divergente');
+    });
+  }
+}
+
+// `log`: 1 e 2 são os do dirDoPlano; 3 e 4, a releitura. `status`: 1 é o do checkout sujo; 2, o do dirDoPlano; 3, a releitura
+const RELEITURAS = {
+  'log-3-falha': ['log', 3, QUEBRA, /fatal: quebrou/],
+  'log-4-falha': ['log', 4, QUEBRA, /fatal: quebrou/],
+  'log-4-parado': ['log', 4, 'exec sleep 30', /ETIMEDOUT/],
+  'log-4-estranho': ['log', 4, 'echo ontem; exit 0', /ontem/],
+  'status-3-falha': ['status', 3, QUEBRA, /fatal: quebrou/],
+  'status-3-parado': ['status', 3, 'exec sleep 30', /ETIMEDOUT/],
+};
+for (const [nome, [arg, vez, corpo, causa]] of Object.entries(RELEITURAS)) {
+  test(`empate-releitura-${nome}: empate verdadeiro e a releitura que não responde ⇒ plano_nao_conferido; repetida, roda`, () => {
+    const { m } = planoSujoNoCheckout();
+    const falso = gitFalso(arg, soNa(vez, corpo));
+    const r = recusa(m, 'plano_nao_conferido', { env: falso.env });
+    assert.equal(falso.usos(), vez);
+    assert.match(r.mensagem, causa);
+    roda(m, { avisoPlano: /tem mudança sem commit/ });
+  });
+}
+
+test('empate-aviso: o status do dirDoPlano que falha não troca a causa dita no aviso; plano commitado nos 2 com a mesma data diz a mesma data', () => {
+  const { m, b } = planoSujoNoCheckout();
+  const falso = gitFalso('status', soNa(2));
+  const { aviso_plano: aviso } = roda(m, { env: falso.env, avisoPlano: /sem commit$/ });
+  assert.ok(falso.usos() >= 2);
+  assert.equal(aviso, `plano lido: o de ${m.raiz}; o plano.json de ${b} difere e tem mudança sem commit`);
+
+  const { m: m2, b: b2 } = mesclada();
+  commitar(b2, { [PLANO]: planoTxt(['T1'], 'Outro') }, 'mesma data', 5);
+  g(m2.raiz, 'merge', '-q', '-s', 'ours', '--no-edit', `enabler/${ID}-b`);
+  roda(m2, { avisoPlano: /tem a mesma data de commit \(ou nenhuma\)$/ });
+});
+
+test('empate-plano-sem-commit: o plano do checkout nunca commitado (log vazio, rc 0) é resposta ⇒ roda com aviso_plano', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, { 'src/T1.txt': 'codigo da entrega\n' }, 'entrega');
+  juntar(m, `enabler/${ID}-b`);
+  commitar(m.raiz, { [PLANO]: planoTxt(['T1']), [REGISTRO]: 'registro de fixture\n' }, 'plano na raiz');
+  diarioDe(m);
+  mkdirSync(pasta(b), { recursive: true });
+  writeFileSync(join(b, PLANO), planoTxt(['T1', 'TB2']));
+  assert.equal(g(b, 'log', '--format=%ct', '--', PLANO), '');
+  roda(m, { avisoPlano: /tem mudança sem commit/ });
+});
+
+test('empate-raiz-sem-commit: o plano da raiz não rastreado (log vazio) também é resposta: segue, e o código fora da raiz é que recusa', () => {
+  const m = mundo();
+  const b = secundario(m);
+  commitar(b, daEntrega(['T1', 'TB2']), 'entrega');
+  commitar(m.raiz, { [REGISTRO]: 'registro de fixture\n' }, 'só o registro');
+  writeFileSync(join(m.raiz, PLANO), planoTxt(['T1']));
+  diarioDe(m);
+  assert.match(recusa(m, 'entrega_fora_da_raiz').aviso_plano, /mesma data de commit \(ou nenhuma\)$/);
+});
+
+/** `git` de mentira que falha só na `k`-ésima chamada, qualquer que seja; `chamadas()` = os argumentos de cada uma, na ordem. */
+function gitQueFalhaNa(k) {
+  const dir = realpathSync(mkdtempSync(join(tmpdir(), 'executar-vez-')));
+  writeFileSync(join(dir, 'vezes'), '');
+  writeFileSync(join(dir, 'git'), `#!/bin/sh\necho "$*" >> "${dir}/vezes"\n[ "$(wc -l < "${dir}/vezes")" -eq ${k} ] && { ${QUEBRA}; }\nexec "${GIT_REAL}" "$@"\n`);
+  chmodSync(join(dir, 'git'), 0o755);
+  return { env: { PATH: `${dir}:${process.env.PATH}` }, chamadas: () => readFileSync(join(dir, 'vezes'), 'utf8').trim().split('\n') };
+}
+/** Toda chamada de git do `executar` até a recusa, na ordem: [o que ela tem, o erro quando só ela falha]. */
+const LEITURAS = [
+  ['--git-common-dir', 'fora_de_repo'],
+  ['--show-toplevel', 'git_falhou'],
+  ['ls-files', 'git_falhou'],
+  ['diff --quiet', 'git_falhou'],
+  ['for-each-ref', 'git_falhou'],
+  [' show ', 'git_falhou'],
+  ['show HEAD:', 'plano_divergente'], // a base vem de origin e é a mesma do HEAD: esta falha não muda nada
+  ['status', 'git_falhou'],
+  ['--symbolic-full-name', 'git_falhou'],
+  ['worktree list', 'plano_nao_conferido'],
+  ['for-each-ref', 'plano_nao_conferido'],
+  [' show ', 'plano_nao_conferido'],
+  ['log -1', 'plano_nao_conferido'],
+  ['log -1', 'plano_nao_conferido'],
+  ['for-each-ref', 'plano_nao_conferido'],
+  [' show ', 'plano_nao_conferido'],
+  ['ls-tree', 'plano_nao_conferido'],
+  ['show HEAD:', 'plano_nao_conferido'],
+];
+test('cada-leitura-falha: plano velho na raiz e o git que falha 1 vez, em CADA chamada, uma por uma ⇒ nenhuma roda, e o erro diz a leitura que falhou', () => {
+  const { m } = planoVelhoNaRaiz();
+  const inteira = gitQueFalhaNa(0);
+  recusa(m, 'plano_divergente', { env: inteira.env });
+  const chamadas = inteira.chamadas();
+  assert.equal(chamadas.length, LEITURAS.length, `a tabela cobre toda chamada: ${chamadas.join('\n')}`);
+  for (const [i, [oQue, erro]] of LEITURAS.entries()) {
+    assert.ok(chamadas[i].includes(oQue), `${i + 1}: ${chamadas[i]} não é ${oQue}`);
+    const falso = gitQueFalhaNa(i + 1);
+    const r = recusa(m, erro, { env: falso.env });
+    assert.ok(falso.chamadas().length > i, `${oQue}: a falha foi usada`);
+    if (erro !== 'plano_divergente') assert.match(r.mensagem, /fatal: quebrou|git não leu|diferem|git worktree list falhou/, `${i + 1} ${oQue}`);
+  }
+});
+
+for (const arg of ['for-each-ref', 'show']) {
+  test(`politica-nao-lida-${arg}: a 1ª leitura do config de origin que falha não vira "sob demanda": git_falhou que diz a causa; a já entregue segue respondendo entregue`, () => {
+    const { m } = mesclada();
+    const falso = () => gitFalso(arg, soNa(1));
+    const { mensagem } = recusa(m, 'git_falhou', { env: falso().env });
+    assert.match(mensagem, /a política da entrega .*git não leu/);
+    assert.match(mensagem, /nada foi rodado nem gravado; repita/);
+    roda(m);
+    const usado = falso();
+    const r = cli('executar', m.raiz, { env: usado.env });
+    assert.ok(usado.usos() >= 1);
+    assert.equal(r.decisao?.tipo, 'entregue', JSON.stringify(r));
+  });
+}
+test('politica-nao-lida-com-politica-no-plano: não vira politica_afrouxada', () => {
+  const { m } = mesclada();
+  commitar(m.raiz, { [PLANO]: `${JSON.stringify({ ...JSON.parse(planoTxt(['T1'])), politica_entrega: { politica: 'continua', exige_prod: false } })}\n` }, 'política no plano', 9);
+  assert.match(recusa(m, 'git_falhou', { env: gitFalso('for-each-ref', soNa(1)).env }).mensagem, /a política da entrega/);
+  // no decidir a 1ª leitura é a do checkout; a 2ª, a da política
+  assert.equal(cli('decidir', m.raiz, { env: gitFalso('for-each-ref', '[ "$n" -ge 2 ] && exit 1').env }).erro, 'politica_afrouxada', 'o decidir não muda');
+});
+
+test('pausa-nao-lida: PAUSAR no checkout de onde o comando roda e o git que não diz o topo dele ⇒ git_falhou; com o git, pausado; PAUSAR que não se deixa ler também para', { skip: SEM_PERMISSAO }, () => {
+  const { m, b } = mesclada();
+  writeFileSync(join(b, '.harness', 'PAUSAR'), '');
+  const falso = gitFalso('--show-toplevel', QUEBRA);
+  assert.match(recusa(m, 'git_falhou', { cwd: b, env: falso.env }).mensagem, /PAUSAR.*fatal: quebrou.*repita/);
+  assert.equal(falso.usos(), 1);
+  assert.match(recusa(m, 'pausado', { cwd: b }).mensagem, /PAUSAR presente/);
+  trancado(join(b, '.harness'), () => assert.match(recusa(m, 'pausado', { cwd: b }).mensagem, /PAUSAR.*EACCES/));
+  writeFileSync(join(m.raiz, '.harness', 'PAUSAR'), '');
+  recusa(m, 'pausado', { env: gitFalso('--show-toplevel', QUEBRA).env }); // na raiz a pausa vale mesmo com o git que falha
+});
+
+test('pausa-ausente: .harness que é um arquivo no checkout de onde o comando roda não é pausa ⇒ roda', () => {
+  const { m } = mesclada();
+  const d = join(m.topo, 'ajuste');
+  g(m.raiz, 'worktree', 'add', '-q', '-b', 'ajuste', d, 'main~1');
+  assert.equal(existsSync(join(d, '.harness')), false);
+  writeFileSync(join(d, '.harness'), 'x\n');
+  roda(m, { cwd: d });
+});
+
+test('branch-nao-lida: sem --entrega e com o git que não diz a branch ⇒ entrega_nao_inferida com a causa, e não uma branch vazia', async () => {
+  const { m } = mesclada();
+  const falso = gitFalso('--abbrev-ref', QUEBRA);
+  const r = await emProcesso(m, { entrega: undefined }, falso.env);
+  assert.equal(falso.usos(), 1);
+  assert.equal(r.erro, 'entrega_nao_inferida');
+  assert.match(r.mensagem, /não li a branch .*fatal: quebrou.*--entrega/);
+  assert.match((await emProcesso(m, { entrega: undefined })).mensagem, /não achei a entrega na branch "main"; passe --entrega <ID>$/);
+});
+
+const REGISTRO_LEITURAS = {
+  'lista-de-checkouts': ['worktree', QUEBRA, /worktree list falhou/],
+  'config-de-origin': ['for-each-ref', soNa(2), /git não leu/],
+  'arvore-da-branch': ['ls-tree', soNa(1), /fatal: quebrou/],
+  'config-do-head': ['HEAD', QUEBRA, /fatal: quebrou/],
+};
+for (const [nome, [arg, corpo, causa]] of Object.entries(REGISTRO_LEITURAS)) {
+  test(`registro-nao-lido-${nome}: registro.md só no secundário e a leitura que falha ⇒ git_falhou que manda repetir, e não uma instrução errada`, () => {
+    const { m } = registroSoNoCheckout();
+    const falso = gitFalso(arg, corpo);
+    const { mensagem } = recusa(m, 'git_falhou', { env: falso.env });
+    assert.ok(falso.usos() >= 1);
+    assert.match(mensagem, causa);
+    assert.match(mensagem, /repita/);
+    assert.doesNotMatch(mensagem, /loop\.mjs registro|git merge/);
+  });
+}
+
+test('checkout-que-nao-se-le: a pasta que guarda o plano novo do checkout, ou o checkout inteiro, sem permissão ⇒ plano_nao_conferido, e não "sem checkout"; com permissão, plano_divergente', { skip: SEM_PERMISSAO }, () => {
+  const { m, b } = planoVelhoNaRaiz();
+  for (const alvo of [join(b, '.harness'), b]) {
+    trancado(alvo, () => {
+      const r = recusa(m, 'plano_nao_conferido');
+      assert.match(r.mensagem, /EACCES/);
+      assert.ok(r.mensagem.includes(b), r.mensagem);
+      assert.match(r.mensagem, /repita/);
+    });
+  }
+  recusa(m, 'plano_divergente');
+});
+
+test('checkout-em-pasta-trancada: a pasta que guarda o checkout, sem permissão, não é checkout apagado ⇒ plano_nao_conferido; com permissão, entrega_fora_da_raiz', { skip: SEM_PERMISSAO }, () => {
+  const { m, b } = semMerge();
+  const cofre = join(m.topo, 'cofre');
+  mkdirSync(cofre);
+  g(m.raiz, 'worktree', 'move', b, join(cofre, 'b'));
+  trancado(cofre, () => assert.match(recusa(m, 'plano_nao_conferido').mensagem, /checkout ilegível: .*cofre\/b \(EACCES\)/));
+  recusa(m, 'entrega_fora_da_raiz');
+});
+
+test('checkout-com-plano-que-e-pasta: plano.json do checkout ausente é resposta e roda; sendo uma pasta, existe e não se lê ⇒ plano_nao_conferido', () => {
+  const { m, b } = mesclada();
+  renameSync(join(b, PLANO), join(b, `${PLANO}.movido`));
+  mkdirSync(join(b, PLANO));
+  assert.ok(recusa(m, 'plano_nao_conferido').mensagem.includes(`plano.json ilegível em ${join(b, PLANO)} (não é arquivo)`));
+  renameSync(join(b, PLANO), join(b, `${PLANO}.pasta`));
+  roda(m);
+});
+
+test('checkout-apagado: a pasta do checkout da entrega sumiu, com o registro no git ⇒ é ausência, e roda', () => {
+  const { m, b } = mesclada();
+  renameSync(b, `${b} movida`);
+  roda(m);
+});
+
+test('checkout-trancado-que-nao-conta: checkout sem permissão de outra entrega ou de task não barra, nem o da entrega com ela no principal', { skip: SEM_PERMISSAO }, () => {
+  for (const branch of [`enabler/${OUTRA}-x`, `wt/${ID}-T1`]) {
+    const { m } = mesclada();
+    const d = join(m.topo, 'outro');
+    g(m.raiz, 'worktree', 'add', '-q', '-b', branch, d);
+    trancado(d, () => roda(m));
+  }
+  const { m, b } = mesclada();
+  g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`);
+  trancado(b, () => roda(m));
+});
+
+test('checkout-trancado-no-registro: registro.md só no secundário sem permissão ⇒ git_falhou com o caminho, e não "gere o registro"', { skip: SEM_PERMISSAO }, () => {
+  const { m, b } = registroSoNoCheckout();
+  trancado(b, () => {
+    const { mensagem } = recusa(m, 'git_falhou');
+    assert.ok(mensagem.includes(b) && /EACCES/.test(mensagem), mensagem);
+  });
+  // com a entrega no principal ninguém olha os outros checkouts
+  g(m.raiz, 'switch', '-q', '-c', `enabler/${ID}-a`);
+  trancado(b, () => assert.match(recusa(m, 'registro_nao_commitado').mensagem, /registro\.md não está no git: rode/));
+});
+
+test('checkout-trancado-em-head-solto: ⇒ roda, e o aviso o cita', { skip: SEM_PERMISSAO }, () => {
+  const { m } = mesclada();
+  const d = secundario(m, 'solto');
+  g(d, 'switch', '-q', '--detach');
+  trancado(d, () => roda(m, { avisoPlano: /solto \(em HEAD solto\)/ }));
+});
+
+test('checkout-trancado-com-a-base: a base aberta num checkout sem permissão não é pasta apagada: a mensagem não manda removê-lo', { skip: SEM_PERMISSAO }, () => {
+  const { m } = semMerge();
+  const dir = baseNoutro(m);
+  trancado(dir, () => assert.equal(recusa(m, 'entrega_fora_da_raiz').mensagem.includes(`git worktree remove '${dir}'`), false));
+});
+
+/** Só o HEAD declara a base (origin não a traz): a raiz está na base RELEASE-2026, com forma de id. `noHead` troca o texto do config do HEAD; `null` o apaga. */
+function baseSoNoHead(noHead = (cfg) => JSON.stringify({ ...cfg, entrega: { ...cfg.entrega, base: 'RELEASE-2026' } })) {
+  const { m } = mesclada({ base: 'RELEASE-2026', semBase: true });
+  const novo = noHead(JSON.parse(readFileSync(join(m.raiz, 'harness.config.json'), 'utf8')));
+  if (novo === null) { g(m.raiz, 'rm', '-q', 'harness.config.json'); g(m.raiz, 'commit', '-q', '-m', 'sem config'); } else commitar(m.raiz, { 'harness.config.json': novo }, 'config do HEAD');
+  return m;
+}
+// `HEAD:harness.config.json`: 1 é a leitura da política; 2, a releitura
+for (const [nome, arg, vez, causa, corpo = QUEBRA] of [
+  ['na-politica', 'HEAD:harness.config.json', 1, /outra resposta/],
+  ['na-politica-outra-base', 'HEAD:harness.config.json', 1, /outra resposta/, `echo '{"entrega":{"base":"outra"}}'; exit 0`],
+  ['na-releitura', 'HEAD:harness.config.json', 2, /fatal: quebrou/],
+  ['na-listagem', 'ls-tree', 1, /fatal: quebrou/],
+]) {
+  test(`base-do-head-nao-lida-${nome}: a base só está no config do HEAD e o git não o lê ⇒ plano_nao_conferido, e não "a raiz é de outra entrega"; repetido, roda`, () => {
+    const m = baseSoNoHead();
+    const falso = gitFalso(arg, soNa(vez, corpo));
+    const { mensagem } = recusa(m, 'plano_nao_conferido', { env: falso.env });
+    assert.ok(falso.usos() >= vez);
+    assert.match(mensagem, causa);
+    assert.match(mensagem, /base da entrega/);
+    roda(m);
+  });
+}
+test('base-divergente-nao-lida: origin e HEAD declaram bases diferentes e a 1ª leitura do HEAD falha ⇒ o aviso da divergência não some calado: plano_nao_conferido; repetido, roda com ele', () => {
+  const { m } = mesclada();
+  const cfg = JSON.parse(readFileSync(join(m.raiz, 'harness.config.json'), 'utf8'));
+  commitar(m.raiz, { 'harness.config.json': JSON.stringify({ ...cfg, entrega: { ...cfg.entrega, base: 'outra' } }) }, 'outra base');
+  assert.match(recusa(m, 'plano_nao_conferido', { env: gitFalso('HEAD:harness.config.json', soNa(1)).env }).mensagem, /base da entrega/);
+  assert.match(roda(m).aviso, /base divergente/);
+});
+test('base-do-head-com-git-dir: GIT_DIR de outro repositório no ambiente não troca a base relida ⇒ roda', () => {
+  const m = baseSoNoHead();
+  roda(m, { env: { GIT_DIR: join(m.topo, 'origin.git') } });
+});
+test('base-do-head-vazio-legitimo: config do HEAD ausente, que não é JSON ou que não é objeto é resposta: vale main ⇒ raiz_em_outra_entrega (RELEASE-2026 tem forma de id)', () => {
+  for (const texto of [null, '{', '[]', 'null', '5']) recusa(baseSoNoHead(() => texto), 'raiz_em_outra_entrega');
+});
+
+test('base-em-rebase-noutro-checkout: a base num rebase parado noutro checkout ⇒ a mensagem diz qual e manda terminá-lo; seguida, o merge entra na base e a repetição roda', () => {
+  const { m } = semMerge();
+  const dir = baseNoutro(m);
+  rebaseParado(m, dir);
+  const trecho = saidaDoMerge(recusa(m, 'entrega_fora_da_raiz').mensagem);
+  assert.ok(trecho.includes(`a base main está num rebase parado em ${dir}`), trecho);
+  const [terminar, ...resto] = comandosDe(trecho);
+  assert.equal(terminar, `git -C '${dir}' rebase --continue`);
+  assert.deepEqual(resto, [`git -C '${dir}' merge enabler/${ID}-b`, 'git switch --detach main']);
+  writeFileSync(join(dir, 'conflito.txt'), 'resolvido\n');
+  g(dir, 'add', 'conflito.txt');
+  execFileSync('sh', ['-c', terminar], { cwd: m.raiz, env: envLimpo({ GIT_EDITOR: 'true' }), stdio: 'pipe' });
+  obedecer(m, resto.map((c) => `\`${c}\``).join(' '));
+  g(m.raiz, 'merge-base', '--is-ancestor', `enabler/${ID}-b`, 'main');
+  roda(m);
+});
+
+test('passos-em-ordem: cada passo só vale se o anterior deu certo: a recusa do git no switch nunca leva ao merge em HEAD solto', () => {
+  const { m } = semMerge();
+  g(m.raiz, 'switch', '-q', '--detach');
+  rebaseParado(m, secundario(m, 'x', OUTRA)); // rebase de outra branch não prende a base
+  const { mensagem } = recusa(m, 'entrega_fora_da_raiz');
+  assert.ok(mensagem.includes(`\`git switch main\` e, só se der certo, \`git merge enabler/${ID}-b\``), mensagem);
+});

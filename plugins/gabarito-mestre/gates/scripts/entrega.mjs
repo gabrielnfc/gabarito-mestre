@@ -25,8 +25,10 @@
  * branch sem id passam). P: o `decidir` leria o plano de outro checkout e ele difere ⇒ `plano_divergente`. C: a ponta de cada checkout secundário da entrega está contida no HEAD
  * da raiz; não ⇒ `entrega_fora_da_raiz`. Essas 3 seguem `FORMA_DA_RAIZ` (recusar, ou rodar com `aviso_raiz`). Não ter conseguido comparar recusa sempre: `plano_nao_conferido`, `git_falhou`;
  * raiz que mudou de branch ou de commit durante as perguntas também (`plano_nao_conferido`).
+ * LEITURA QUE FALHA não vira resposta no `executar`: git com erro ou fora do prazo, e arquivo que existe e não se lê, recusam (`git_falhou`, `plano_nao_conferido`, `pausado`) com a causa; onde a
+ * lib troca a falha por um padrão (data do plano, base do HEAD, checkout sem permissão), `conferirRaiz` relê. Só o `user.email` que falha segue: o autor do evento sai "desconhecido".
  * LIMITES: arquivo não rastreado na raiz vai junto; branch nascida da de outra entrega leva o código dela; sem checkout da entrega nada é comparado; checkout em HEAD solto ou em
- * rebase parado não é comparado, só citado em `aviso_plano`; mudança sem commit no checkout da entrega não barra; com a base em rebase parado noutro checkout, o `git switch <base>` da mensagem é recusado pelo git.
+ * rebase parado não é comparado, só citado em `aviso_plano`; mudança sem commit no checkout da entrega não barra; as leituras de antes das 3 perguntas e a do config de origin não têm prazo (git parado: espera, sem rodar nada).
  *
  * EXECUÇÃO. `producao.acesso` ANTES de `entrega.inicio` (falha de append antes do deploy aborta sem rodar nada e sem `inicio` órfão); depois do
  * `inicio` nenhuma falha de append interrompe deploy, smoke nem rollback: entra em `avisos` e o rc é 1. Cada etapa é um processo com o grupo dele
@@ -109,7 +111,7 @@ function git(cwd, ...args) {
     return execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], env, maxBuffer: 64 * 1024 * 1024 }).trim();
   } catch (e) {
     const texto = String(e.stderr ?? '').trim() || String(e.stdout ?? '').trim() || e.message;
-    throw new Error(texto.split('\n').filter(Boolean).slice(-3).join(' / '));
+    throw Object.assign(new Error(texto.split('\n').filter(Boolean).slice(-3).join(' / ')), { status: e.status }); // o rc separa o "não" do git (1) da falha dele
   }
 }
 
@@ -119,7 +121,7 @@ function raizPrincipal(cwd) {
   try {
     comum = git(cwd, 'rev-parse', '--path-format=absolute', '--git-common-dir');
   } catch (e) {
-    throw new Falha('fora_de_repo', `não é um repositório git (${e.message})`);
+    throw new Falha('fora_de_repo', `o git não achou um repositório aqui (${e.message})`);
   }
   const real = realpathSync(comum);
   if (basename(real) !== '.git') throw new Falha('repo_nao_suportado', `git-common-dir inesperado (${real}): só repositório com worktree principal em <raiz>/.git`);
@@ -135,8 +137,8 @@ function contexto(cwd, flags) {
   const raiz = raizPrincipal(cwd);
   let entrega = flags.entrega;
   if (entrega === undefined) {
-    let branch = '';
-    try { branch = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch { /* sem branch */ }
+    let branch;
+    try { branch = git(cwd, 'rev-parse', '--abbrev-ref', 'HEAD'); } catch (e) { throw new Falha('entrega_nao_inferida', `não li a branch daqui (${e.message}); passe --entrega <ID>`); }
     entrega = /[A-Z]+-\d+/.exec(branch)?.[0];
     if (entrega === undefined || !ENTREGA_RE.test(entrega)) throw new Falha('entrega_nao_inferida', `não achei a entrega na branch "${branch}"; passe --entrega <ID>`);
   }
@@ -295,6 +297,26 @@ export function pausado(c) {
   }
 }
 
+/** 'existe', 'ausente' (só ENOENT e ENOTDIR) ou o código do erro de quem não se deixa ler: ilegível nunca conta como ausente. */
+function estadoDe(caminho) {
+  try { lstatSync(caminho); return 'existe'; } catch (e) { return e.code === 'ENOENT' || e.code === 'ENOTDIR' ? 'ausente' : e.code; }
+}
+
+/** A pausa do `executar`: os lugares de `pausado`, mas não ter conseguido ler também para. */
+function recusarSePausado(c) {
+  const conferir = (topo) => {
+    const estado = estadoDe(join(topo, '.harness', 'PAUSAR'));
+    if (estado === 'existe') throw new Falha('pausado', '.harness/PAUSAR presente: nada roda');
+    if (estado !== 'ausente') throw new Falha('pausado', `não consegui ler .harness/PAUSAR em ${topo} (${estado}): sem saber se há pausa, nada roda`);
+  };
+  conferir(c.raiz);
+  let topo;
+  try { topo = git(c.cwd, 'rev-parse', '--show-toplevel'); } catch (e) {
+    throw new Falha('git_falhou', `não consegui conferir se há .harness/PAUSAR no checkout de ${c.cwd} (${e.message}): nada foi rodado nem gravado; repita`);
+  }
+  conferir(topo);
+}
+
 // ─────────────────────────────────────────────────────────────── a raiz e o checkout da entrega (só o `executar`)
 
 /** Nome colado num comando do shell: aspas só quando ele tem algo além de letras, dígitos e `._/@%+=:,-`. */
@@ -306,16 +328,22 @@ const branchDaRaiz = (c) => worktreesDe(c.raiz).principal?.branch ?? null;
 /**
  * Os comandos, na ordem e para rodar na raiz, que a levam à base com o merge de `cands` nela (sem `cands`, só levam à base): o merge entra na base, nunca num commit solto ou
  * noutra branch. A base aberta noutro checkout não abre também na raiz (`git switch` recusa): o merge vai lá e a raiz fica em HEAD solto na ponta da base; se a pasta desse
- * checkout sumiu, o registro dele sai antes.
+ * checkout sumiu, o registro dele sai antes. A base em rebase parado noutro checkout o git lista sem branch: esse rebase termina antes. Cada passo só vale se o anterior deu certo.
  */
 function passosNaBase(c, branch, base, cands = []) {
-  const noutro = branch === base ? undefined : worktreesDe(c.raiz).blocos?.find((b) => b.branch === base);
-  const viva = noutro !== undefined && existsSync(join(noutro.caminho, '.git'));
+  const outros = branch === base ? [] : worktreesDe(c.raiz).blocos ?? [];
+  const aberto = outros.find((b) => b.branch === base);
+  const noutro = aberto ?? outros.find((b) => branchDoRebase(b.caminho) === base);
+  const viva = noutro !== undefined && estadoDe(join(noutro.caminho, '.git')) !== 'ausente';
   const merges = cands.map((b) => `\`git ${viva ? `-C ${paraShell(noutro.caminho)} ` : ''}merge ${paraShell(b.branch)}\``);
-  if (viva) return `${[...merges, `\`git switch --detach ${paraShell(base)}\``].join(' e ')} (a base ${base} está aberta em ${noutro.caminho})`;
+  const emOrdem = (passos) => passos.join(' e, só se der certo, ');
+  if (viva) {
+    const terminar = aberto === undefined ? [`\`git -C ${paraShell(noutro.caminho)} rebase --continue\``] : [];
+    return `${emOrdem([...terminar, ...merges, `\`git switch --detach ${paraShell(base)}\``])} (a base ${base} está ${aberto === undefined ? 'num rebase parado' : 'aberta'} em ${noutro.caminho})`;
+  }
   const soltar = noutro === undefined ? [] : [`\`git worktree remove ${paraShell(noutro.caminho)}\``];
   const ir = branch === base ? [] : [...soltar, `\`git switch ${paraShell(base)}\``];
-  return [...ir, ...merges].join(' e ');
+  return emOrdem([...ir, ...merges]);
 }
 
 /** As 2 saídas de quem tem um checkout da entrega fora da raiz: o merge, ou remover o checkout. */
@@ -329,17 +357,27 @@ function saidasDoCheckout(c, cands, branch, base) {
  * (e manda gerar antes, se nenhum checkout o tem commitado). Sem checkout secundário só volta, e vale a mensagem de sempre.
  */
 function recusarRegistroNoSecundario(c, caminho) {
-  const cands = secundariosDe(checkoutParaLer(c.raiz, c.entrega));
+  const naoLi = (causa) => new Falha('git_falhou', `${caminho} não está no git da raiz ${c.raiz}, e não consegui conferir se está no checkout da entrega (${causa}): nada foi rodado nem gravado; repita`);
+  const lido = checkoutParaLer(c.raiz, c.entrega);
+  if (lido.motivo === 'sem_git') throw naoLi(semLeio(lido.aviso));
+  if (lido.motivo === 'principal') return;
+  const origin = lerConfigOrigin(c.raiz);
+  if (originNaoLido(origin)) throw naoLi(origin.motivo);
+  const trancado = checkoutIlegivel(c, idPadraoDoConfig(origin.cfg));
+  if (trancado !== undefined) throw naoLi(trancado);
+  const cands = secundariosDe(lido);
   if (cands.length === 0) return;
-  const com = cands.filter((b) => {
-    try { git(c.raiz, 'cat-file', '-e', `refs/heads/${b.branch}:${caminho}`); return true; } catch { return false; }
-  });
+  let com;
+  let resolvida;
+  try {
+    com = cands.filter((b) => gitComPrazo(c.raiz, 'ls-tree', '--name-only', `refs/heads/${b.branch}`, '--', caminho) !== '');
+    resolvida = lerBaseEstrita(c, origin);
+  } catch (e) { throw naoLi(causaDoGit(e)); }
   const lista = com.length > 0 ? com : cands;
   const onde = lista.map((b) => `${b.caminho} (branch ${b.branch})`).join('; ');
   const estado = com.length > 0
     ? `está commitado no checkout ${onde}: traga a branch à raiz`
     : `nem no checkout da entrega, ${onde}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita lá) e depois traga a branch à raiz`;
-  const { resolvida } = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega });
   throw new Falha('registro_nao_commitado', `${caminho} não está no git da raiz ${c.raiz}; ${estado}, em ${c.raiz}: ${passosNaBase(c, branchDaRaiz(c), resolvida.base, lista)}; depois repita. A entrega não sobe sem o registro no HEAD da raiz`);
 }
 
@@ -369,6 +407,51 @@ function idPadraoDoConfig(cfg) {
   return v;
 }
 
+/** O config de origin que o git não leu (refs ou arquivo); ausente e inválido são resposta. */
+const originNaoLido = (origin) => origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA;
+/** O aviso de `checkoutParaLer` ou `dirDoPlano` sem o fim que diz ter lido da raiz: aqui ele é causa de recusa. */
+const semLeio = (aviso) => aviso.replace(/: leio da raiz( principal)?$/, '');
+const causaDoGit = (e) => String(e.stderr ?? '').trim().split('\n').at(-1) || e.code || e.message;
+/** Leitura que decide o deploy: com prazo, e lança em toda falha (saída vazia com rc 0 é resposta). */
+const gitComPrazo = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'], timeout: PRAZO_GIT_PADRAO_MS, env: envDoGit(), maxBuffer: 64 * 1024 * 1024 }).trim();
+
+/** A base da entrega (`{ base, aviso? }`), pela regra de `lerBaseDaEntrega` e o `origin` já lido. Lança se o git não lê o config do HEAD: a lib o daria por ausente. */
+function lerBaseEstrita(c, origin) {
+  const nome = 'harness.config.json';
+  let doHead = null;
+  if (gitComPrazo(c.raiz, 'ls-tree', '--name-only', 'HEAD', '--', nome) !== '') {
+    const texto = gitComPrazo(c.raiz, 'show', `HEAD:${nome}`);
+    try { doHead = JSON.parse(texto); } catch { /* não é JSON: sem base declarada, como na lib */ }
+  }
+  return resolverBaseEntrega(lerConfigEntrega(origin.cfg), origin.cfg?.entrega?.base !== undefined, doHead);
+}
+
+/** O checkout secundário da entrega que existe e não se deixa ler (`<caminho> (<erro>)`): a lib o daria por apagado. `undefined` sem nenhum. */
+function checkoutIlegivel(c, idPadrao) {
+  for (const b of worktreesDe(c.raiz).blocos.slice(1)) {
+    if (b.branch === null || b.branch.startsWith('wt/') || idDaBranch(b.branch, idPadrao) !== c.entrega) continue;
+    const estado = estadoDe(join(b.caminho, '.git'));
+    if (estado !== 'existe' && estado !== 'ausente') return `checkout ilegível: ${b.caminho} (${estado})`;
+  }
+  return undefined;
+}
+
+/**
+ * O empate de `dirDoPlano` relido, porque lá a data que o git não leu também vira empate. Devolve o aviso do empate verdadeiro (mesma data, ou plano sem commit);
+ * lança se o git não responde, ou se as 2 datas existem e diferem (a falha foi passageira).
+ */
+function relerEmpate(c, checkout) {
+  const rel = join('.harness', 'entregas', c.entrega, 'plano.json');
+  const [raiz, dele] = [c.raiz, checkout].map((onde) => {
+    const data = gitComPrazo(onde, 'log', '-1', '--format=%ct', '--', rel);
+    if (!/^\d*$/.test(data)) throw new Error(`data de commit estranha em ${onde}: ${data.slice(0, 80)}`);
+    return data;
+  });
+  if (raiz !== '' && dele !== '' && raiz !== dele) throw new Error('as datas de commit dos 2 planos diferem, e a 1ª leitura não as viu');
+  const sujo = gitComPrazo(checkout, 'status', '--porcelain', '--', rel) !== '';
+  return `plano lido: o de ${c.raiz}; o plano.json de ${checkout} difere e ${sujo ? 'tem mudança sem commit' : 'tem a mesma data de commit (ou nenhuma)'}`;
+}
+
 /** A branch que o rebase parado em `caminho` está refazendo, lida da pasta do git desse checkout; `null` sem rebase ou se não deu para ler. */
 function branchDoRebase(caminho) {
   try {
@@ -386,7 +469,7 @@ function soltosSemComparar(c, idPadrao) {
   const dasTasks = join(worktreesDe(c.raiz).principal.caminho, '.harness', 'worktrees') + sep;
   const ditos = [];
   for (const b of worktreesDe(c.raiz).blocos.slice(1)) {
-    if (b.branch !== null || b.caminho.startsWith(dasTasks) || !existsSync(join(b.caminho, '.git'))) continue;
+    if (b.branch !== null || b.caminho.startsWith(dasTasks) || estadoDe(join(b.caminho, '.git')) === 'ausente') continue;
     const refaz = branchDoRebase(b.caminho);
     if (refaz === null) ditos.push(`${b.caminho} (em HEAD solto)`);
     else if (!refaz.startsWith('wt/') && idDaBranch(refaz, idPadrao) === c.entrega) ditos.push(`${b.caminho} (rebase parado de ${refaz})`);
@@ -417,16 +500,32 @@ function conferirRaiz(c, p, forma) {
   const antes = foto();
   esquecerWorktrees(c.raiz); // processo longo: a repetição não decide pela lista de antes
   const d = dirDoPlano(c.raiz, c.entrega); // a mesma escolha do `decidir`
-  const causa = () => d.aviso.replace(/: leio da raiz( principal)?$/, '');
+  const causa = () => semLeio(d.aviso);
   if (d.motivo === 'sem_git') throw naoConferido(causa());
   if (d.aviso !== null && d.motivo !== 'plano_ilegivel') campos.aviso_plano = d.aviso;
   // `dirDoPlano` respondeu: a lista de checkouts está guardada, e as 2 linhas abaixo leem a mesma. A forma do id não: o módulo dele não a devolve, e aqui o config é lido de novo
   const lido = checkoutParaLer(c.raiz, c.entrega);
   const cands = secundariosDe(lido);
+  if (d.motivo === 'empate') {
+    delete campos.aviso_plano; // a recusa não afirma um empate que não foi conferido
+    try { campos.aviso_plano = relerEmpate(c, lido.caminho); } catch (e) { throw naoConferido(causaDoGit(e), `qual plano da ${c.entrega} é o mais novo`); }
+  }
   const branch = branchDaRaiz(c);
   const origin = lerConfigOrigin(c.raiz);
-  if (origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) throw naoConferido(origin.motivo, `de que entrega é a branch da raiz ${c.raiz}`);
+  if (originNaoLido(origin)) throw naoConferido(origin.motivo, `de que entrega é a branch da raiz ${c.raiz}`);
   const idPadrao = idPadraoDoConfig(origin.cfg);
+  let relida;
+  try { relida = lerBaseEstrita(c, origin); } catch (e) { throw naoConferido(causaDoGit(e), 'qual é a base da entrega'); }
+  if (relida.base !== base || relida.aviso !== p.avisoDaBase) throw naoConferido('a 1ª leitura do config deu outra resposta', 'qual é a base da entrega');
+  if (lido.motivo !== 'principal') {
+    const trancado = checkoutIlegivel(c, idPadrao);
+    if (trancado !== undefined) throw naoConferido(trancado);
+  }
+  if (d.motivo === 'secundario_sem_plano') {
+    const arq = join(lido.caminho, '.harness', 'entregas', c.entrega, 'plano.json');
+    const estado = estadoDe(arq);
+    if (estado !== 'ausente') throw naoConferido(`plano.json ilegível em ${arq} (${estado === 'existe' ? 'não é arquivo' : estado})`);
+  }
   const soltos = lido.motivo === 'principal' ? '' : soltosSemComparar(c, idPadrao);
   if (soltos !== '') campos.aviso_plano = campos.aviso_plano === undefined ? soltos : `${campos.aviso_plano} | ${soltos}`;
 
@@ -472,22 +571,26 @@ function conferirRegistro(c, { soRaiz }) {
   const onde = soRaiz ? c.raiz : comPrazoCurto(() => checkoutParaLer(c.raiz, c.entrega)).caminho;
   const caminho = join('.harness', 'entregas', c.entrega, 'registro.md');
   const falha = (porque) => new Falha('registro_nao_commitado', `${caminho} ${porque}${onde !== c.raiz ? ` (em ${onde})` : ''}: rode \`loop.mjs registro --entrega ${c.entrega}\` (gera e commita só ele); a entrega não sobe sem o registro no HEAD`);
+  /** O "não" destes 2 comandos é o rc 1; outro rc é o git que não respondeu, e não falta de commit. */
+  const semResposta = (e) => { if (e.status !== 1) throw new Falha('git_falhou', `não consegui conferir se ${caminho} está commitado na raiz ${c.raiz} (${e.message}): nada foi rodado nem gravado; repita`); };
   try {
     git(onde, '--literal-pathspecs', 'ls-files', '--error-unmatch', '--', caminho);
-  } catch {
-    if (soRaiz) recusarRegistroNoSecundario(c, caminho);
+  } catch (e) {
+    if (soRaiz) { semResposta(e); recusarRegistroNoSecundario(c, caminho); }
     throw falha('não está no git');
   }
   try {
     git(onde, '--literal-pathspecs', 'diff', '--quiet', 'HEAD', '--', caminho);
-  } catch {
+  } catch (e) {
+    if (soRaiz) semResposta(e);
     throw falha('tem mudança sem commit');
   }
 }
 
 /** P3 a P6: pausa, plano, diário, entrega completa e política efetiva. Nada gravado. */
 function preparar(c, agoraMs, { conferirPausa = true, soRaiz = false } = {}) {
-  if (conferirPausa && pausado(c)) throw new Falha('pausado', '.harness/PAUSAR presente: nada roda');
+  if (soRaiz) recusarSePausado(c);
+  else if (conferirPausa && pausado(c)) throw new Falha('pausado', '.harness/PAUSAR presente: nada roda');
   const { plano, aviso: avisoPlano, texto } = carregarPlano(c, { soRaiz });
   try {
     const p = prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano });
@@ -510,12 +613,17 @@ function prepararDepoisDoPlano(c, agoraMs, { soRaiz, plano, avisoPlano }) {
     throw new Falha('entrega_incompleta', `a entrega só sobe com todas as tasks integradas (próxima ação do loop: ${acao.tipo}${acao.motivo ? ` — ${acao.motivo}` : ''})`, { acao });
   }
   conferirRegistro(c, { soRaiz });
-  const { config, resolvida, avisos } = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega });
+  const { origin, config, resolvida, avisos } = lerBaseDaEntrega(c.raiz, { lerConfigEntrega, resolverBaseEntrega });
   config.base = resolvida.base;
   const efetiva = politicaEfetiva(config, plano.politica_entrega);
-  if (!efetiva.ok) throw new Falha(efetiva.erro, efetiva.mensagem);
+  // o `executar` não decide pelo padrão (`sob_demanda`, sem comandos) quando o git não leu o config; a já entregue não depende dele
+  const semPolitica = soRaiz && originNaoLido(origin)
+    ? new Falha('git_falhou', `não consegui ler a política da entrega (${origin.motivo}): nada foi rodado nem gravado; repita`)
+    : undefined;
+  if (!efetiva.ok) throw semPolitica ?? new Falha(efetiva.erro, efetiva.mensagem);
   return {
     plano, eventos, config, efetiva, agoraMs,
+    ...(soRaiz ? { semPolitica, avisoDaBase: resolvida.aviso } : {}),
     ...(avisoPlano !== null ? { avisoPlano } : {}),
     ...(avisos.length > 0 ? { aviso: avisos.join(' | ') } : {}),
   };
@@ -819,6 +927,7 @@ export async function executarEntrega(cwd, opts = {}) {
     const decisao = decisaoDe(p);
     const base = p.aviso !== undefined ? { aviso: p.aviso } : {};
     if (decisao.tipo === 'entregue') return { ok: true, decisao, ...base };
+    if (p.semPolitica !== undefined) throw p.semPolitica;
     if (decisao.tipo !== 'subir') {
       return { ok: false, erro: 'nao_subiu', mensagem: `a decisão é "${decisao.tipo}", não "subir": nada foi rodado nem gravado`, decisao, ...base };
     }

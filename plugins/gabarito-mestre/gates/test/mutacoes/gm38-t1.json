@@ -58,8 +58,8 @@
   {
     "nome": "T1h_mensagem_antiga_do_registro_no_secundario",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "if (soRaiz) recusarRegistroNoSecundario(c, caminho);",
-    "para": "",
+    "de": "if (soRaiz) { semResposta(e); recusarRegistroNoSecundario(c, caminho); }",
+    "para": "if (soRaiz) semResposta(e);",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-19 \" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -82,8 +82,8 @@
   {
     "nome": "T1k_confere_tambem_na_entregue",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "    if (decisao.tipo === 'entregue') return { ok: true, decisao, ...base };\n    if (decisao.tipo !== 'subir') {",
-    "para": "    if (decisao.tipo === 'entregue') { conferirRaiz(c, p, FORMA_DA_RAIZ); return { ok: true, decisao, ...base }; }\n    if (decisao.tipo !== 'subir') {",
+    "de": "if (decisao.tipo === 'entregue') return { ok: true, decisao, ...base };\n    if (p.semPolitica",
+    "para": "if (decisao.tipo === 'entregue') { conferirRaiz(c, p, FORMA_DA_RAIZ); return { ok: true, decisao, ...base }; }\n    if (p.semPolitica",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-24\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -322,8 +322,8 @@
   {
     "nome": "T1ao_registro_mudado_tambem_manda_trazer",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "  } catch {\n    throw falha('tem mudança sem commit');",
-    "para": "  } catch {\n    if (soRaiz) recusarRegistroNoSecundario(c, caminho);\n    throw falha('tem mudança sem commit');",
+    "de": "    if (soRaiz) semResposta(e);\n    throw falha('tem mudança sem commit');",
+    "para": "    if (soRaiz) { semResposta(e); recusarRegistroNoSecundario(c, caminho); }\n    throw falha('tem mudança sem commit');",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-19-mensagem-de-antes\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -354,8 +354,8 @@
   {
     "nome": "T1as_diz_que_leu_a_raiz_ao_recusar",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "d.aviso.replace(/: leio da raiz( principal)?$/, '')",
-    "para": "d.aviso",
+    "de": "const semLeio = (aviso) => aviso.replace(/: leio da raiz( principal)?$/, '');",
+    "para": "const semLeio = (aviso) => aviso;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-15\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -394,7 +394,7 @@
   {
     "nome": "T1ba_r_le_o_config_em_silencio",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "if (origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) throw naoConferido(",
+    "de": "if (originNaoLido(origin)) throw naoConferido(",
     "para": "if (false) throw naoConferido(",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-for-each-ref-recusa\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -402,16 +402,16 @@
   {
     "nome": "T1bb_refs_nao_lidas_passam",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "if (origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin",
-    "para": "if (origin",
+    "de": "origin.motivo === MOTIVO_ORIGIN_REFS_NAO_LIDAS || origin",
+    "para": "origin",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-for-each-ref-avisa\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T1bc_arquivo_nao_lido_passa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": " || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA) throw",
-    "para": ") throw",
+    "de": " || origin.motivo === MOTIVO_ORIGIN_CONFIG_NAO_LIDA;",
+    "para": ";",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-show-recusa\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -554,7 +554,7 @@
   {
     "nome": "T1bu_pasta_que_sumiu_avisa",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": " || !existsSync(join(b.caminho, '.git'))) continue;",
+    "de": " || estadoDe(join(b.caminho, '.git')) === 'ausente') continue;",
     "para": ") continue;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^head-solto-que-nao-conta-pasta-apagada\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -578,8 +578,8 @@
   {
     "nome": "T1bx_a_raiz_em_head_solto_entra_nos_soltos",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "worktreesDe(c.raiz).blocos.slice(1)) {",
-    "para": "worktreesDe(c.raiz).blocos) {",
+    "de": "for (const b of worktreesDe(c.raiz).blocos.slice(1)) {\n    if (b.branch !== null",
+    "para": "for (const b of worktreesDe(c.raiz).blocos) {\n    if (b.branch !== null",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-9\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -618,15 +618,15 @@
   {
     "nome": "T1cc_nao_procura_a_base_noutro_checkout",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "worktreesDe(c.raiz).blocos?.find((b) => b.branch === base);",
-    "para": "undefined;",
+    "de": "const aberto = outros.find((b) => b.branch === base);",
+    "para": "const aberto = undefined;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-r:\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
   {
     "nome": "T1cd_checkout_da_base_apagado_conta_como_vivo",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "const viva = noutro !== undefined && existsSync(join(noutro.caminho, '.git'));",
+    "de": "const viva = noutro !== undefined && estadoDe(join(noutro.caminho, '.git')) !== 'ausente';",
     "para": "const viva = noutro !== undefined;",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-apagado\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
@@ -642,8 +642,8 @@
   {
     "nome": "T1cf_a_raiz_fica_na_ponta_de_antes_do_merge",
     "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
-    "de": "[...merges, `\\`git switch --detach ${paraShell(base)}\\``]",
-    "para": "[`\\`git switch --detach ${paraShell(base)}\\``, ...merges]",
+    "de": "[...terminar, ...merges, `\\`git switch --detach ${paraShell(base)}\\``]",
+    "para": "[...terminar, `\\`git switch --detach ${paraShell(base)}\\``, ...merges]",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-registro\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   },
@@ -661,6 +661,414 @@
     "de": "throw naoConferido(origin.motivo, `de que entrega é a branch da raiz ${c.raiz}`);",
     "para": "throw naoConferido(origin.motivo);",
     "teste": "node --experimental-strip-types --test --test-name-pattern=\"^config-nao-lido-show-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ci_empate_nao_relido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (d.motivo === 'empate') {",
+    "para": "if (false) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-falso-so-no-1o-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cj_empate_confere_so_que_o_log_responde",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (raiz !== '' && dele !== '' && raiz !== dele) throw",
+    "para": "if (false) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-falso-so-no-2o-avisa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ck_plano_do_checkout_sem_commit_conta_como_diferenca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "raiz !== '' && dele !== '' && raiz !== dele",
+    "para": "raiz !== '' && raiz !== dele",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-plano-sem-commit\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cl_plano_da_raiz_sem_commit_conta_como_diferenca",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "raiz !== '' && dele !== '' && raiz !== dele",
+    "para": "dele !== '' && raiz !== dele",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-raiz-sem-commit\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cm_data_estranha_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (!/^\\d*$/.test(data)) throw",
+    "para": "if (false) throw",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-releitura-log-4-estranho\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cn_rele_2_vezes_a_data_da_raiz",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "[c.raiz, checkout].map((onde)",
+    "para": "[c.raiz, c.raiz].map((onde)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-falso-nos-dois-recusa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1co_aviso_do_empate_sem_o_status",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const sujo = gitComPrazo(checkout, 'status', '--porcelain', '--', rel) !== '';",
+    "para": "const sujo = false;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-aviso\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cp_status_da_raiz_e_nao_do_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "gitComPrazo(checkout, 'status'",
+    "para": "gitComPrazo(c.raiz, 'status'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-aviso\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cq_aviso_do_empate_fica_o_da_lib",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "try { campos.aviso_plano = relerEmpate(c, lido.caminho); }",
+    "para": "const daLib = d.aviso; try { relerEmpate(c, lido.caminho); campos.aviso_plano = daLib; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-aviso\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cr_recusa_afirma_o_empate_nao_conferido",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "delete campos.aviso_plano;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-falso-sempre-avisa\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cs_releitura_que_falha_vira_excecao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "catch (e) { throw naoConferido(causaDoGit(e), `qual plano",
+    "para": "catch (e) { throw e; throw naoConferido(causaDoGit(e), `qual plano",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-releitura-status-3-falha\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ct_releitura_sem_prazo",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "timeout: PRAZO_GIT_PADRAO_MS, env: envDoGit(), maxBuffer",
+    "para": "env: envDoGit(), maxBuffer",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^empate-releitura-log-4-parado\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cu_releitura_com_o_ambiente_de_fora",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "timeout: PRAZO_GIT_PADRAO_MS, env: envDoGit(), maxBuffer",
+    "para": "timeout: PRAZO_GIT_PADRAO_MS, maxBuffer",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-do-head-com-git-dir\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cv_config_do_head_ausente_conta_como_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (gitComPrazo(c.raiz, 'ls-tree', '--name-only', 'HEAD', '--', nome) !== '') {",
+    "para": "if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-do-head-vazio-legitimo\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cw_config_do_head_invalido_conta_como_falha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "try { doHead = JSON.parse(texto); } catch {",
+    "para": "try { doHead = JSON.parse(texto); } catch (e) { throw e;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-do-head-vazio-legitimo\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cx_base_do_head_nunca_vale",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "origin.cfg?.entrega?.base !== undefined, doHead)",
+    "para": "true, doHead)",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-do-head-com-git-dir\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cy_base_que_mudou_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "relida.base !== base || relida.aviso",
+    "para": "relida.aviso",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-do-head-nao-lida-na-politica-outra-base\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1cz_aviso_da_base_que_sumiu_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": " || relida.aviso !== p.avisoDaBase",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-divergente-nao-lida\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1da_base_nao_lida_vira_excecao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "catch (e) { throw naoConferido(causaDoGit(e), 'qual é a base",
+    "para": "catch (e) { throw e; throw naoConferido(causaDoGit(e), 'qual é a base",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-do-head-nao-lida-na-releitura\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1db_politica_nao_lida_vira_sob_demanda",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (p.semPolitica !== undefined) throw p.semPolitica;",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^politica-nao-lida-show\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dc_politica_nao_lida_vira_afrouxada",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "throw semPolitica ?? new Falha(efetiva",
+    "para": "throw new Falha(efetiva",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^politica-nao-lida-com-politica-no-plano\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dd_decidir_tambem_recusa_politica_nao_lida",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const semPolitica = soRaiz && originNaoLido",
+    "para": "const semPolitica = originNaoLido",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^politica-nao-lida-com-politica-no-plano\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1de_a_ja_entregue_tambem_recusa_sem_o_config",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (decisao.tipo === 'entregue') return { ok: true, decisao, ...base };\n    if (p.semPolitica !== undefined) throw p.semPolitica;",
+    "para": "if (p.semPolitica !== undefined) throw p.semPolitica;\n    if (decisao.tipo === 'entregue') return { ok: true, decisao, ...base };",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^politica-nao-lida-for-each-ref\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1df_executar_com_a_pausa_do_painel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (soRaiz) recusarSePausado(c);\n  else if",
+    "para": "if",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^pausa-nao-lida\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dg_pausa_ilegivel_passa",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (estado !== 'ausente') throw new Falha('pausado'",
+    "para": "if (false) throw new Falha('pausado'",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^pausa-nao-lida\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dh_pausa_so_da_raiz",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "  conferir(topo);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^pausa-nao-lida\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1di_pausa_so_do_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "  conferir(c.raiz);\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^pausa-nao-lida\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dj_arquivo_no_caminho_conta_como_ilegivel",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "e.code === 'ENOENT' || e.code === 'ENOTDIR' ?",
+    "para": "e.code === 'ENOENT' ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^pausa-ausente\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dk_git_sem_o_rc",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": ", { status: e.status })",
+    "para": ", {})",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-19 \" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dl_ls_files_que_falha_e_falta_de_commit",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (soRaiz) { semResposta(e); recusar",
+    "para": "if (soRaiz) { recusar",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cada-leitura-falha\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dm_diff_que_falha_e_mudanca_sem_commit",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "    if (soRaiz) semResposta(e);\n    throw falha('tem",
+    "para": "    throw falha('tem",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cada-leitura-falha\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dn_branch_nao_lida_vira_vazia",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "catch (e) { throw new Falha('entrega_nao_inferida', `não li",
+    "para": "catch (e) { branch = ''; } if (false) { const e = {}; throw new Falha('entrega_nao_inferida', `não li",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^branch-nao-lida\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1do_registro_sem_a_lista_de_checkouts",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (lido.motivo === 'sem_git') throw naoLi(semLeio(lido.aviso));",
+    "para": "if (lido.motivo === 'sem_git') return;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^registro-nao-lido-lista-de-checkouts\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dp_registro_sem_o_config_de_origin",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (originNaoLido(origin)) throw naoLi(origin.motivo);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^registro-nao-lido-config-de-origin\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dq_registro_com_checkout_trancado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (trancado !== undefined) throw naoLi(trancado);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-no-registro\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dr_registro_olha_os_outros_com_a_entrega_no_principal",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "  if (lido.motivo === 'principal') return;\n",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-no-registro\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ds_registro_que_nao_se_le_vira_excecao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "catch (e) { throw naoLi(causaDoGit(e)); }",
+    "para": "catch (e) { throw e; }",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^registro-nao-lido-arvore-da-branch\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dt_checkout_trancado_conta_como_apagado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (trancado !== undefined) throw naoConferido(trancado);",
+    "para": "",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-pasta-trancada\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1du_trancado_barra_com_a_entrega_no_principal",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (lido.motivo !== 'principal') {",
+    "para": "if (true) {",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dv_trancado_de_task_barra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "b.branch.startsWith('wt/') || idDaBranch(b.branch, idPadrao) !== c.entrega",
+    "para": "idDaBranch(b.branch, idPadrao) !== c.entrega",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dw_trancado_de_outra_entrega_barra",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": " || idDaBranch(b.branch, idPadrao) !== c.entrega) continue;",
+    "para": ") continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-que-nao-conta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dx_checkout_sem_branch_derruba_a_conferencia",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "b.branch === null || b.branch.startsWith('wt/')",
+    "para": "b.branch.startsWith('wt/')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-em-head-solto-sem-rebase\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dy_checkout_apagado_conta_como_trancado",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (estado !== 'existe' && estado !== 'ausente') return",
+    "para": "if (estado !== 'existe') return",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-apagado\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1dz_plano_que_nao_se_le_conta_como_ausente",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "if (estado !== 'ausente') throw naoConferido(`plano.json",
+    "para": "if (false) throw naoConferido(`plano.json",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-com-plano-que-e-pasta\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ea_head_solto_trancado_some_do_aviso",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "estadoDe(join(b.caminho, '.git')) === 'ausente') continue;",
+    "para": "estadoDe(join(b.caminho, '.git')) !== 'existe') continue;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-em-head-solto\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1eb_manda_remover_o_checkout_trancado_da_base",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "estadoDe(join(noutro.caminho, '.git')) !== 'ausente';",
+    "para": "estadoDe(join(noutro.caminho, '.git')) === 'existe';",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^checkout-trancado-com-a-base\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ec_nao_ve_a_base_em_rebase",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const noutro = aberto ?? outros.find((b) => branchDoRebase(b.caminho) === base);",
+    "para": "const noutro = aberto;",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-em-rebase-noutro-checkout\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ed_rebase_de_qualquer_branch_prende_a_base",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "branchDoRebase(b.caminho) === base",
+    "para": "branchDoRebase(b.caminho) !== null",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^passos-em-ordem\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ee_manda_terminar_rebase_que_nao_ha",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const terminar = aberto === undefined ?",
+    "para": "const terminar = true ?",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^base-noutro-checkout-r:\" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1ef_a_raiz_conta_como_noutro_checkout",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "const outros = branch === base ? [] :",
+    "para": "const outros =",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^cena-11 \" test/executar-raiz.test.mjs",
+    "cwd": "plugins/gabarito-mestre/gates"
+  },
+  {
+    "nome": "T1eg_passos_sem_condicao",
+    "arquivo": "plugins/gabarito-mestre/gates/scripts/entrega.mjs",
+    "de": "passos.join(' e, só se der certo, ')",
+    "para": "passos.join(' e ')",
+    "teste": "node --experimental-strip-types --test --test-name-pattern=\"^passos-em-ordem\" test/executar-raiz.test.mjs",
     "cwd": "plugins/gabarito-mestre/gates"
   }
 ]
