@@ -1761,12 +1761,77 @@ function registrarPausa(entrada: EntradaHook, raiz: string | null): void {
   } catch { /* diário doente: a decisão já saiu */ }
 }
 
-async function principal(): Promise<void> {
-  let bruto = '';
+// ---------------------------------------------------------------------------------------------------------------
+// leitura da entrada (GM-38 T5, REQ-GRD-7)
+
+/** Tempo SEM DADO NOVO até o estouro. Não é relógio desde a partida: cada pedaço lido recomeça a conta. O limite do hook é 5 s. */
+const OCIOSO_MS = 2000;
+/** D3: no estouro a guarda nega a chamada ('nega') ou só avisa, sem decisão ('avisa'). */
+const NO_ESTOURO = 'nega' as 'nega' | 'avisa';
+const MSG_ESTOURO = 'a entrada desta chamada parou de chegar à guarda por 2 s e não veio inteira: nada foi conferido, então a guarda nega; repita a chamada';
+
+const ehJson = (texto: string): boolean => {
   try {
-    bruto = readFileSync(0, 'utf8');
+    JSON.parse(texto);
+    return true;
+  } catch {
+    return false;
+  }
+};
+
+/**
+ * Lê a entrada por eventos (`readFileSync(0)` podia ficar preso para sempre). Devolve o texto quando a entrada fecha, ou quando ela para sem fechar mas já é um JSON completo; `null` = estouro.
+ * Ao vencer o prazo, espera uma volta do laço de eventos antes de decidir: com o processo sem CPU, o prazo vence com a entrada já no cano, e o `setImmediate` só roda depois de ela ser lida.
+ */
+function lerEntrada(): Promise<string | null> {
+  return new Promise((resolver, recusar) => {
+    const entrada = process.stdin;
+    const partes: Buffer[] = [];
+    let prazo: NodeJS.Timeout | undefined;
+    const lido = (): string => Buffer.concat(partes).toString('utf8');
+    const terminar = (texto: string | null): void => {
+      clearTimeout(prazo);
+      entrada.pause(); // entrada que o pai não fechou não segura o processo
+      resolver(texto);
+    };
+    const vencer = (): void => {
+      const antes = partes.length;
+      setImmediate(() => {
+        if (partes.length !== antes) return; // chegou dado nesta volta: ele já rearmou o prazo
+        const texto = lido();
+        terminar(ehJson(texto) ? texto : null);
+      });
+    };
+    const armar = (): void => {
+      clearTimeout(prazo);
+      prazo = setTimeout(vencer, OCIOSO_MS);
+    };
+    entrada.on('data', (d: Buffer) => {
+      partes.push(d);
+      armar();
+    });
+    entrada.on('end', () => terminar(lido()));
+    entrada.on('error', (e) => {
+      clearTimeout(prazo);
+      recusar(e);
+    });
+    armar();
+  });
+}
+
+async function principal(): Promise<void> {
+  let bruto: string | null;
+  try {
+    bruto = await lerEntrada();
   } catch (e) {
     return aviso(`stdin ilegível (${e instanceof Error ? e.message : String(e)})`);
+  }
+  if (bruto === null) {
+    // Sem diário: não se sabe de que chamada, sessão ou papel é a entrada.
+    if (NO_ESTOURO === 'avisa') return aviso('a entrada parou de chegar por 2 s e não veio inteira');
+    process.stderr.write(`gabarito-mestre: ${MSG_ESTOURO}\n`); // no `prompt-dono.sh` o stdout é descartado: a causa sai aqui
+    emitir(negar(MSG_ESTOURO));
+    return;
   }
   if (bruto.trim() === '') return aviso('stdin vazio');
 
@@ -1914,7 +1979,7 @@ function ehEntrypoint(): boolean {
 }
 
 if (ehEntrypoint()) {
-  // Sem `await` no topo do módulo: quem importa `guarda.ts` (testes) não vira módulo assíncrono. `principal` é assíncrona só pela carga de `vaga.js` com token.
+  // Sem `await` no topo do módulo: quem importa `guarda.ts` (testes) não vira módulo assíncrono. `principal` é assíncrona pela leitura da entrada e pela carga de `vaga.js` com token.
   void (async () => {
     try {
       await principal();
