@@ -2418,11 +2418,10 @@ test('texto-da-2-9-0-backlog: entram os MINOR de backlog-pendente em 1 linha cad
   assert.match(l, /não lista nem conta essa entrega \(se não houver outra sem aprovação, responde só `entrega_nao_inferida`/);
 });
 
-// ── GM-37 T12: o CHANGELOG [2.9.1] diz o que mudou para a pessoa, cada frase foi medida no produto (o nome do teste que a mede vem junto) e cada limite está no CHANGELOG ou em docs/backlog.md ───────
-// Estes testes leem TEXTO (CHANGELOG, README, backlog) e os NOMES de teste; só `limites-da-2-9-1-medidos-no-produto` roda código do produto.
+// ── GM-37 T12: o texto da [2.9.1] foi medido no produto, item por item; cada item fica preso pelo hash, e cada limite está no CHANGELOG ou em docs/backlog.md ───────
+// Estes testes leem TEXTO e os NOMES de teste; só `limites-da-2-9-1-medidos-no-produto` e `encerrar-base-reescrita-recusa-e-a-saida` rodam código do produto.
 
 const sec291 = () => secaoDoChangelog('2.9.1', '2.9.0');
-const em291 = (titulo, frase) => assert.ok(trechoDoChangelog(sec291(), titulo).includes(frase), `a seção "${titulo}" da [2.9.1] não tem a frase: ${frase.slice(0, 90)}`);
 const FECHAM_NA_2_9_1 = [78, 108, 112];
 const readmeDa291 = () => fonte('..', '..', 'README.md').split('\n').find((x) => /^\*\*[^*]+\(2\.9\.1\)\.\*\*/.test(x));
 /** A seção [2.9.0] como foi publicada: a 2.9.1 não a reescreve. */
@@ -2434,167 +2433,187 @@ const existeTeste291 = (nome, arquivo) => {
   const n = nome.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   return new RegExp(`(?:^|\\s)(?:test|it|describe)\\((?:'|\`)${n}(?::|'|\`| \\()|const N = '${n}'`, 'm').test(readFileSync(f, 'utf8'));
 };
-/** Os testes que o texto da [2.9.1] cita sem o formato `a` (`arquivo`) colado, mais os que ele cita nesse formato: todos existem. */
+/** Os testes que o texto da [2.9.1] cita sem o formato `a` (`arquivo`) colado; os que ele cita nesse formato saem de `citados`. */
 const CITADOS_SEM_ARQUIVO_2_9_1 = [
   ['worktree-antiga-fecha-e-integra', 'loop-caminho-entrega.test.mjs'], ['continuar-aponta-onde-esta-nova', 'loop-caminho-entrega.test.mjs'],
-  ['antiga-de-head-solto-e-achada', 'base-entrega.test.mjs'], ['mutacoes-antiga-sem-branch-de-task-passa', 'loop-dois-caminhos.test.mjs'],
-  ['fumaca-gm37-duas-entregas', 'fumaca-gm37.test.mjs'], ['fumaca-gm37-worktree-antiga', 'fumaca-gm37.test.mjs'], ['fumaca-gm37-dois-gates-uma-marca', 'fumaca-gm37.test.mjs'], ['volta-2-9-0', 'fumaca-gm37.test.mjs'],
 ];
+/**
+ * O texto da [2.9.1], item por item, na ordem: `[12 primeiros do sha256 do item com os espaços normalizados, começo do item]`. Item é a linha que começa na coluna 0, com as linhas recuadas dela.
+ * Mudou uma frase? Meça de novo no produto e só então troque o hash: a falha diz o item e o hash novo.
+ */
+const ITENS_DA_2_9_1 = {
+  'Resumo': [
+    ['b76093b308f3', 'Duas entregas no mesmo clone (GM-37): cada t'],
+  ],
+  'Muda': [
+    ['2aa05e57d336', '- **A worktree da task fica na pasta da entr'],
+    ['0cc39fe7a896', '- **O `abrir` recusa nome que colide, com `w'],
+    ['d6be7592a119', '- **Entrega em outro checkout** (REQ-PAR-1, '],
+    ['b8231b250466', '- **De qual `plano.json` cada comando lê** ('],
+    ['548dd072efff', '- **O `registro` não commita na branch de ou'],
+    ['0656d00bc973', '- **Os leitores acham o plano no checkout da'],
+    ['b74147fe1019', '- **O Stop, o relógio, a guarda e o cartão a'],
+    ['7517add314d3', '- **Aviso do plano aberto em outro checkout*'],
+    ['edcf17dcab88', '- **A guarda, o doctor, o banco e o Stop con'],
+    ['000bf4ac8ce8', '- **Um gate não tira a marca do outro** (REQ'],
+    ['df113badb8c2', '- **O relato do gate traz a mensagem do test'],
+    ['a6c4fcab110a', '- **Checagem rápida** (REQ-GAT-5): o comando'],
+    ['845d03a7dd0d', '- **`/responder` e `/aprovar` com git lento*'],
+    ['bf181309397f', '- **Dois avisos que faltavam**: com o git pa'],
+    ['bee404f47ab5', '- **A Sombra do teto lê a worktree da entreg'],
+    ['4b564ce19b5c', '- **Fumaça da versão**: `fumaca-gm37-duas-en'],
+    ['2ac126872804', '- **Testes da suíte que caíam por espera cur'],
+    ['822eba45ecc3', '- **Medições da entrega**: `docs/aprendizado'],
+  ],
+  'Para quem já usa': [
+    ['46088893a66b', '- **A worktree nova fica em `.harness/worktr'],
+    ['8b9e510b9318', '- **A pasta solta em `.harness/worktrees/<ta'],
+    ['af143053c2a9', '- **O `abrir` passa a recusar `worktree_exis'],
+    ['9f1125ca6a27', '- **Com planos diferentes em dois lugares, o'],
+    ['1ee930f6e2d6', '- **O `/encerrar` recusa em 2 situações nova'],
+    ['274b107e1940', '- **O `registro` não commita na branch de ou'],
+    ['06679ecff119', '- **O Stop e o relógio de uma sessão em outr'],
+    ['776518847404', '- **Atualize o plugin em todos os escopos em'],
+  ],
+  'Volta': [
+    ['88deeadad370', 'A 2.9.0 lê o diário da 2.9.1: nenhum tipo e '],
+    ['cdc9c6a36a3b', '- não derruba nada, mas não acha a worktree '],
+    ['21b718a99ca9', '- lista o banco da worktree nova como órfão;'],
+    ['9a3bce51ce05', '- com o plano da entrega só no outro checkou'],
+    ['d09a8339be5f', '- abre a worktree no caminho antigo, e a tas'],
+    ['3e3beba73757', '- com a marca morta e a trava de um gate viv'],
+    ['a38199b3c17c', 'Antes de voltar, integre ou feche as tasks a'],
+  ],
+  'Limites declarados': [
+    ['f7071e42094c', '- A trava da marca só protege a retirada da '],
+    ['dedebb60f49e', '- A corrida da marca foi medida e consertada'],
+    ['6ac5227cd88b', '- O teste que interrompe a checagem rápida c'],
+    ['85b79eeceb27', '- A worktree antiga em HEAD solto é dada a q'],
+    ['4a58b90a833e', '- O `abrir` morto entre criar a worktree e g'],
+    ['c8593acc32ac', '- No caminho dos achados do revisor, a workt'],
+    ['b875fe492442', '- O painel mostra "integrando T5" para um co'],
+    ['f6e5b6ce77d7', '- A 2.8.5 não foi medida: a volta de 2 versõ'],
+    ['b5d899d61fa3', '- A guarda e o `/encerrar` leem o plano da r'],
+    ['d6be24fe254b', '- O Stop ainda sai mudo em 2 casos de git pa'],
+    ['27bea7b0763d', '- Se o git não consegue listar as worktrees,'],
+    ['a5e7ed93dfbf', '- Com o diário da raiz com a cadeia de hash '],
+    ['fb861f670fbc', '- Nos hooks `/responder` e `/aprovar`, o lim'],
+    ['87bebb29685e', '- O `for-each-ref` e o `show` do config, na '],
+    ['8ddaea0213d3', '- O `mutacoes`, rodado de dentro de uma work'],
+    ['bd30357c2be2', '- Um `.git` que é link simbólico direto para'],
+    ['93c40c781a3e', '- O `registro` tem 3 limites, medidos: (1) e'],
+    ['77025a689a34', '- O mod não acompanha a entrega cujo plano s'],
+    ['5b89c0dc5bbd', '- Não medidos nesta versão: a spec que a fil'],
+    ['38e570163f6d', '- A `volta-2-9-0` precisa da tag `gabarito-m'],
+    ['2211574de3bd', '- A fumaça roda os scripts do CLI e os hooks'],
+  ],
+  'Issues que fecham': [
+    ['e4613e9cc405', '- #78: o `abrir`, o `integrar` e o `registro'],
+    ['1b8f6668ffbf', '- #108: a task de mesmo nome em duas entrega'],
+    ['41e4c2db458b', '- #112: uma sessão com a pasta de trabalho e'],
+  ],
+  'Parcial': [
+    ['372bfc188807', 'Nenhuma issue entra só em parte nesta versão'],
+  ],
+  'Adiado': [
+    ['3ab0c168be03', 'Nada disso é dado como entregue; cada item t'],
+    ['d462a83d6dc9', '- Para a 2.9.2: `REQ-PLN-1` (#93, #104, #115'],
+    ['f7e7049e6fdd', '- Para a 2.9.2: o agente retomado (`REQ-DNO-'],
+    ['8bc4b1e22bf3', '- Sem versão marcada: rodar no `concluir` as'],
+    ['e3698c50817b', '- Para a 2.9.2, com 30 vereditos com categor'],
+    ['5ab642029577', '- Para a 2.9.2, depois do estudo pedido pelo'],
+    ['b65cac4e7ef4', '- Para a 2.9.2, com a entrada do Stop captur'],
+    ['ea7d3178bf8c', '- Para a 2.10.0, com o `REQ-PAR-2`: o restau'],
+    ['6ad47436e123', '- Sem versão marcada: a regra do teste alhei'],
+    ['b371e2ee3fa9', '- Para a 2.10.0, como na [2.9.0]: o `encerra'],
+    ['a909904b1acf', '- Os MINOR dos reviews desta versão que não '],
+  ],
+};
+const itensDe = (trecho) => trecho.split('\n').slice(1).filter((l) => l.trim() !== '').reduce((r, l) => {
+  if (/^\s/.test(l) && r.length > 0) r[r.length - 1] += ` ${l}`; else r.push(l);
+  return r;
+}, []).map((x) => x.replace(/\s+/g, ' ').trim());
+const hash12 = (t) => hashDoTexto('sha256').update(t).digest('hex').slice(0, 12);
+/** O resumo da versão (antes da 1ª seção) conta como seção: 'Resumo'. */
+const itensDaSecao = (titulo) => (titulo === 'Resumo' ? itensDe(sec291().split('\n### ')[0]) : itensDe(trechoDoChangelog(sec291(), titulo))).map((t) => [hash12(t), t.slice(0, 70)]);
 
-test('changelog-291-frases-medidas: cada frase de "Muda", "Para quem já usa", "Volta" e "Limites declarados" está inteira, com o teste que a mede; as 7 seções vêm na ordem; a [2.9.0] não muda', () => {
+test('changelog-291-frases-medidas: cada item da [2.9.1] está inteiro, como foi medido, na ordem, sem item a mais nem a menos; cada teste citado existe; as 7 seções vêm na ordem; a [2.9.0] não muda', () => {
   const sec = sec291();
   const log = readFileSync(join(RAIZ, 'CHANGELOG.md'), 'utf8');
-  assert.ok(log.indexOf('## [2.9.1]') >= 0 && log.indexOf('## [2.9.1]') < log.indexOf('## [2.9.0]'), 'a [2.9.1] vem acima da [2.9.0]');
+  assert.ok(log.indexOf('## [2.9.1]') < log.indexOf('## [2.9.0]'), 'a [2.9.1] vem acima da [2.9.0]');
   assert.match(sec, /^## \[2\.9\.1\] — 2026-12-30$/m);
-  const ordem = ['Muda', 'Para quem já usa', 'Volta', 'Limites declarados', 'Issues que fecham', 'Parcial', 'Adiado'].map((t) => sec.indexOf(`### ${t}\n`));
-  assert.ok(ordem.every((i, k) => i >= 0 && (k === 0 || i > ordem[k - 1])), `seções fora de ordem ou ausentes: ${ordem}`);
+  assert.deepEqual(['Resumo', ...[...sec.matchAll(/^### (.+)$/gm)].map((m) => m[1])], Object.keys(ITENS_DA_2_9_1), 'seções da [2.9.1], na ordem');
+  for (const [titulo, medidos] of Object.entries(ITENS_DA_2_9_1)) {
+    const agora = itensDaSecao(titulo);
+    const fora = (a, b) => a.filter(([h]) => !b.some(([x]) => x === h)).map(([h, t]) => `${h} ${t}`);
+    assert.deepEqual({ mudou_ou_entrou: fora(agora, medidos), como_foi_medido: fora(medidos, agora) }, { mudou_ou_entrou: [], como_foi_medido: [] }, `"${titulo}" da [2.9.1]: item diferente do que foi medido`);
+    assert.deepEqual(agora.map(([h]) => h), medidos.map(([h]) => h), `"${titulo}" da [2.9.1]: item repetido ou fora de ordem`);
+  }
   const refs = citados(sec);
   assert.ok(refs.length >= 45, `${refs.length} testes citados`);
   for (const [nome, arquivo] of [...refs, ...CITADOS_SEM_ARQUIVO_2_9_1]) assert.ok(existeTeste291(nome, arquivo), `o teste ${nome} não existe em ${arquivo}`);
   assert.equal(hashDoTexto('sha256').update(secaoDoChangelog('2.9.0', '2.8.5')).digest('hex'), SHA256_DA_SECAO_2_9_0, 'a seção [2.9.0] do CHANGELOG foi reescrita');
-  assert.doesNotMatch(sec, PRIVADO, 'a seção cita nome de projeto, caminho da máquina ou PBI');
-
-  // Muda: a frase que diz o comportamento, inteira
-  em291('Muda', 'o `abrir` cria a worktree em `.harness/worktrees/<entrega>/<task>`. Duas entregas no mesmo clone podem ter a mesma task (`T1`) abertas ao mesmo tempo, cada uma na sua pasta, e uma entrega parada com a `T0` aberta não impede a `T0` da outra.');
-  em291('Muda', 'A worktree aberta antes da atualização, no caminho antigo (`.harness/worktrees/<task>`), segue valendo: o `abrir` repetido responde `ja_aberta` e `concluir`, `veredito`, `integrar` e `fechar` a acham.');
-  em291('Muda', 'Nada é criado numa recusa. Deixam de barrar o `abrir`: a pasta solta em `.harness/worktrees/<task>` e o registro de worktree cuja pasta já foi apagada à mão.');
-  em291('Muda', 'Entrega sem checkout próprio, ou com 2, segue recusada: o `abrir` responde `base_fora_da_entrega` e o `integrar`, `base_divergente`, com o comando ou a lista;');
-  em291('Muda', 'Numa sessão com a pasta de trabalho no outro checkout, o `abrir` e o `integrar` passam lá, sem mudar HEAD, árvore nem índice do principal.');
-  em291('Muda', 'com o `plano.json` na raiz e em outro checkout da entrega, diferentes, vale o de commit mais recente, e o `abrir`, a conferência e o gate usam esse mesmo plano.');
-  em291('Muda', 'Empate de data, ou plano sem commit: vale o da raiz.');
-  em291('Muda', 'o arquivo é gravado e não commitado, e o comando responde `registro_nao_commitado`, com a branch e o que fazer.');
-  em291('Muda', 'responde `registro_nao_gravado` e não grava: ponha a branch da entrega num checkout e repita.');
-  em291('Muda', 'O `encerrar` com plano na raiz decide como na 2.9.0, sem perguntar ao git; só sem plano na raiz ele procura o checkout, dentro de 1 prazo para o comando inteiro');
-  em291('Muda', 'com o plano só no outro checkout, o Stop e o relógio falam da task de lá e dizem a mesma ação que o `proxima`, em vez de ficarem mudos.');
-  em291('Muda', 'Cada aviso só fala; não conta para o `sem_progresso`, não grava evento e nenhuma pergunta a mais vai ao git.');
-  em291('Muda', 'Dois gates que chegam à mesma marca morta: um mede e o outro recusa com `recurso_em_uso` (rc 3), e a marca de quem mediu não muda. A trava de quem morreu não segura o gate seguinte.');
-  em291('Muda', 'abaixo da linha `FALHA`, até 8 falhas, cada uma com a mensagem e o arquivo e a linha do teste, com até 30 linhas e 2 KB; uma linha diz quantas ficaram de fora. A saída sem resumo de falhas traz as últimas 40 linhas, no lugar das 6 de antes.');
-  em291('Muda', 'O resultado do gate, o código de saída e a linha `FALHA` não mudam, e nada é repetido.');
-  em291('Muda', '(com rc 0 passa, com rc diferente de 0 é vermelho com o rc, morto por sinal é vermelho com o sinal)');
-  em291('Muda', 'a procura do plano em outro checkout tem 1 segundo no total por comando, não por chamada ao git. Se o git falhar ou o tempo acabar, vale o plano da raiz, com um aviso que diz o que conferir; dentro do prazo vale o de commit mais recente.');
-  em291('Muda', 'com o git parado e loop ativo, o Stop deixa de sair mudo e diz a causa, sem bloquear;');
-  em291('Muda', '`volta-2-9-0` roda o `loop.mjs` da tag da 2.9.0 sobre o mesmo clone.');
-
-  // Para quem já usa
-  em291('Para quem já usa', 'Rotina ou script próprio que monta `.harness/worktrees/<task>` passa a procurar nos dois lugares, ou a ler o campo `worktree` que o `abrir` devolve.');
-  em291('Para quem já usa', '**A pasta solta em `.harness/worktrees/<task>` não barra mais o `abrir`.**');
-  em291('Para quem já usa', '**O `abrir` passa a recusar `worktree_existe`** quando a pasta da entrega é uma worktree antiga de task com o mesmo nome, e quando o nome só difere na caixa. A recusa diz qual worktree fechar.');
-  em291('Para quem já usa', '**Com o plano em dois lugares, vale o de commit mais recente**, com aviso; antes valia sempre o da raiz. O `encerrar` do dono e a guarda seguem lendo o da raiz quando ele existe.');
-  em291('Para quem já usa', '**O `registro` não commita na branch de outra entrega nem em HEAD solto.**');
-  em291('Para quem já usa', '**O Stop e o relógio de uma sessão em outro checkout passam a falar** da entrega que antes davam por sem plano');
-  em291('Para quem já usa', '**Atualize o plugin em todos os escopos em que ele está instalado**, e feche ou integre as tasks abertas antes de voltar de versão (ver "Volta").');
-
-  // Volta, medida por `volta-2-9-0`
-  em291('Volta', 'O `base_fora_da_entrega` no `abrir` e o `registro` commitado na branch de outra entrega só voltam com o plano também na raiz principal;');
-  em291('Volta', 'com o plano da entrega só no outro checkout, o `proxima`, o `abrir`, o `concluir` e o `registro` respondem `plano_ausente`');
-  em291('Volta', 'Antes de voltar, integre ou feche as tasks abertas: a 2.9.0 não acha a worktree nova, e o conselho dela termina em `branch_existe`.');
-  em291('Volta', 'lista o banco da worktree nova como órfão;');
-  em291('Volta', 'Na 2.9.1 o `concluir`, o `veredito`, o `integrar` e o `fechar` acham a worktree nova: `nova-a-mao-conclui-e-fecha` e `nova-a-mao-veredito-e-integra` (`loop-dois-caminhos.test.mjs`).');
-  assert.ok(existeTeste291('nova-a-mao-conclui-e-fecha', 'loop-dois-caminhos.test.mjs') && existeTeste291('nova-a-mao-veredito-e-integra', 'loop-dois-caminhos.test.mjs'));
-
-  // Limites declarados, cada um medido ou escrito como não medido
-  const lim = [
-    'O arquivo da trava fica na pasta de estado depois de uma queda, e o gate seguinte segue (`morte-com-a-trava`); ninguém o varre nesta versão.',
-    'o restauro do gate lento ainda pode rodar enquanto outro gate mede (a trava do recurso inteiro é da 2.10.0). Não medido.',
-    'No Linux a causa não está excluída: se o `ps` der um gate vivo como morto, a marca dele pode ser tirada. Não medido no Linux.',
-    'caiu 2 vezes no CI do Linux com "o grupo do comando morreu (SIGINT)"',
-    'A worktree antiga em HEAD solto é dada a qualquer entrega que pergunte pela mesma task, porque nada nela diz de quem é; e a da própria entrega fica sem dono se a branch foi apagada.',
-    'A 2ª parte, não medida.',
-    '- O `abrir` morto entre criar a worktree e gravar a base pede fechar e apagar a branch à mão, como antes. Não medido.',
-    'corta o caminho `GM-2/src/a.ts` e `GM-2/test/a.ts` para o mesmo `a.ts`, e o progresso do review dá "o achado reapareceu" para achados de arquivos diferentes. Medido no produto',
-    'O painel mostra "integrando T5" para um comando `gate-task` rodado de dentro de `.harness/worktrees/GM-2/T5`, e conta isso como atividade no aviso "parado há N min". Medido no produto.',
-    '- A 2.8.5 não foi medida: a volta de 2 versões não tem prova.',
-    'A guarda e o `encerrar` do dono leem o plano da raiz quando há plano nos dois lugares, mesmo que o outro seja mais novo (o Stop e o relógio leem o mais recente).',
-    'um plano velho em outro checkout, com task que saiu do plano, mantém a entrega como não publicada até ser encerrada.',
-    'Com o diário da raiz com a cadeia de hash quebrada, o Stop e o relógio ficam calados mesmo com outro plano aberto (o `proxima` recusa com `diario_ilegivel`).',
-    'o config de `origin` é lido sem prazo. Se for lento já na 1ª leitura, a procura nem começa e vale a raiz, com aviso; se for rápido na 1ª e lento depois, o comando passa do orçamento.',
-    'o `aprovar` com 6 entregas e 0,8 s por git ficou em 9 a 10 s, como na 2.9.0, e o `responder` que recusa, com 0,8 s em todo git e config em `origin`, em 9,9 a 11,5 s contra 9,1 s (prazo do hook: 10 s); não repetido na versão final. Destino: 2.9.2',
-    '- O `for-each-ref` e o `show` do config, na procura do `encerrar`, não têm prazo: com o git travado ali, o hook morre em 10 s, como na 2.9.0 quando a prova roda. Não medido.',
-    'não se repetiu numa sonda de 3 cenas desta versão (sem sobra, com o arquivo e com a pasta sem `gitdir`: o `encerrar` encerrou nas 3); a sonda não ficou guardada como teste.',
-    'O `mutacoes`, rodado de dentro de uma worktree antiga em HEAD solto, com `--entrega` de outra entrega, grava na entrega pedida',
-    'Medido só na função, não no Stop real.',
-    'o commit do registro de B entra nela, com aviso (a 2.9.0 também commitava, sem aviso); e o diário de B só no outro checkout dá o registro todo em "nenhum", sem aviso.',
-    'A ponte do mod e o `loopAtivo` do mod não leem o plano do outro checkout',
-    'O `guarda.heartbeat` e o marcador ficam na árvore da sessão, e o doctor diz "mod não carregado" numa sessão em outro checkout',
-    'O texto "N de M tasks integradas" do painel some sem plano na raiz, e `herdarTasks` rodado de dentro de outro checkout lê e grava na árvore da sessão.',
-    'Medido na `m7-leitores-do-plano.md` antes das tasks; nenhum desses arquivos mudou nesta versão. Nada disso rodou no Linux.',
-    'Não medidos nesta versão: o Stop e o painel leem da raiz a spec da reancoragem da fila;',
-    'lá ela sai `skip`.',
-    'medida no sha `0838c2f7` da T8) o `abrir` e o `integrar` passaram, e o principal ficou igual em HEAD, árvore, índice e refs.',
-    'O commit do `registro` não foi medido nela, porque o repositório de exemplo ignora `.harness`; a fumaça o cobre sem modelo.',
-  ];
-  for (const f of lim) em291('Limites declarados', f);
-  // cada limite do backlog-pendente marcado "T12" ou "limite" está no CHANGELOG ou tem linha em docs/backlog.md
-  assert.equal(new Set(lim).size, lim.length, 'frase repetida na lista de limites');
 });
 
-test('changelog-291-numeros: cada número do texto público leva o que ele conta, copiado do documento da medição', () => {
+/** Caminho de pasta da máquina de quem mediu: não entra em documento publicado. */
+const PASTA_DA_MAQUINA = /\/private\/|\/var\/folders\/|(?<![\w.])\/tmp\//;
+
+test('changelog-291-frases-falsas: o texto da [2.9.1] e o parágrafo do README não dizem o que as revisões mediram como falso, nem nome interno de medição ou de task; os documentos novos não citam a máquina', () => {
   const sec = sec291();
-  const adiado = trechoDoChangelog(sec, 'Adiado');
-  // S-A: 213 reprovações de 1ª rodada nos diários, 30 com relatório legível, 0 de 30 evitadas, 4 de 55 achados, critério de 15 %
-  const sa = linhaCom(adiado, /^- Sem versão marcada: a mudança das mutações prescritas/, 'Adiado');
-  assert.match(sa, /das 213 reprovações de 1ª rodada nos diários, só 30 têm relatório legível, e nenhuma delas teria sido evitada pelas mutações prescritas \(0 de 30; 4 de 55 achados BLOCKER ou MAJOR\)\. O critério era 15 %\. As 183 sem relatório legível ficam sem resposta/);
-  // S8: 2 de 2 retomadas voltaram a `running`; o diário não traz a mensagem
-  const s8 = linhaCom(adiado, /^- Para a 2\.9\.2, atrás da medição S8:/, 'Adiado');
-  assert.match(s8, /A S8 foi feita: o agente retomado por mensagem voltou a `running` na lista do mod nas 2 retomadas observadas \(2 de 2\)\. O diário não registra a mensagem em si, só que o mesmo agente voltou a rodar sem novo despacho; a causa vem do pedido, não do diário\. A #103 segue aberta\./);
-  // as medições do corpo: corrida, M5 e a sessão real
-  const lim = trechoDoChangelog(sec, 'Limites declarados');
-  assert.match(lim, /caiu 2 vezes no CI do Linux/);
-  assert.match(lim, /em 9 a 10 s, como na 2\.9\.0, e o `responder` que recusa, com 0,8 s em todo git e config em `origin`, em 9,9 a 11,5 s contra 9,1 s \(prazo do hook: 10 s\)/);
-  assert.match(trechoDoChangelog(sec, 'Muda'), /a procura do plano em outro checkout tem 1 segundo no total por comando/);
-  for (const t of ['Muda', 'Para quem já usa', 'Volta', 'Limites declarados', 'Adiado']) assert.doesNotMatch(trechoDoChangelog(sec, t), /1 s por (git|chamada)|um segundo por (git|chamada)/, `a seção ${t} diz o prazo por chamada, que o produto não tem`);
-  // as frases falsas das rodadas barradas, na seção inteira
-  assert.doesNotMatch(sec, /plano da raiz é sempre lido|igual a hoje|`rode abrir T1`|rode `abrir T1`, e passa/, 'frase falsa do plano');
-  assert.doesNotMatch(sec, /o `proxima` de quem volta/, 'o aviso da volta é do concluir, do fechar e do abrir, não do proxima');
+  for (const [onde, txt] of [['CHANGELOG [2.9.1]', sec], ['README', readmeDa291()]]) {
+    for (const re of [
+      /1 s por (git|chamada)|um segundo por (git|chamada)/, // o prazo é por comando
+      /plano da raiz é sempre lido|igual a hoje|rode `abrir T1`, e passa/,
+      /antes valia sempre o da raiz/, // o Stop da 2.9.0 lia o do checkout da sessão
+      /em dois lugares,? vale o de commit mais recente/, // com o principal na branch da entrega vale o da raiz
+      /o `proxima` de quem volta/, // o aviso da volta é do concluir, do fechar e do abrir
+      /não se repetiu numa sonda/, // com a base reescrita a recusa do encerrar se repete
+      /nenhum desses arquivos mudou/, /caiu 2 vezes no CI/,
+      /`registro`[^.]* commita só na branch da própria entrega/, // sem checkout próprio commita na main, com aviso
+    ]) assert.doesNotMatch(txt, re, `${onde}: frase falsa`);
+    assert.doesNotMatch(txt, /\bS-[AM]\b|\bS8\b|\b(?:review|sha|relatório) da T\d/, `${onde}: nome interno que quem lê de fora não entende`);
+    assert.doesNotMatch(txt, PRIVADO, `${onde}: nome de projeto, caminho da máquina ou PBI`);
+    assert.doesNotMatch(txt, PASTA_DA_MAQUINA, onde);
+  }
   assert.doesNotMatch(sec.replace(/\(`volta-2-9-0`[^)]*\)/g, ''), /em todo clone|sem exceção|nunca falha/, 'frase absoluta sobre a volta');
+  for (const doc of ['m5-worktrees.md', 'corrida-marca.md']) {
+    const txt = fonte('..', '..', 'docs', 'aprendizados', 'gm37-medicoes', doc);
+    assert.doesNotMatch(txt, PRIVADO, doc);
+    assert.doesNotMatch(txt, PASTA_DA_MAQUINA, doc);
+  }
 });
 
 test('changelog-291-issues-e-adiado: fecham só as #78, #108 e #112, cada uma com o teste que a reproduz; nada adiado é dado por entregue; os itens da [2.9.0] têm destino', () => {
   const sec = sec291();
   const fecha = trechoDoChangelog(sec, 'Issues que fecham');
   assert.deepEqual(numerosDe(fecha), FECHAM_NA_2_9_1, 'a 2.9.1 fecha só a #78, a #108 e a #112');
-  assert.ok(linhaCom(fecha, /^- #78:/, 'Issues que fecham').includes('`issue-78` (`loop-base-entrega.test.mjs`)'));
-  assert.ok(linhaCom(fecha, /^- #108:/, 'Issues que fecham').includes('`issue-108-na-branch` (`loop-caminho-entrega.test.mjs`)'));
-  const l112 = linhaCom(fecha, /^- #112:/, 'Issues que fecham');
-  assert.ok(l112.includes('`issue-112` (`loop-base-entrega.test.mjs`), e a sessão real, sem a prova do commit do `registro` (ver "Limites declarados").'));
-  for (const [n, a] of [['issue-78', 'loop-base-entrega.test.mjs'], ['issue-108-na-branch', 'loop-caminho-entrega.test.mjs'], ['issue-112', 'loop-base-entrega.test.mjs']]) assert.ok(existeTeste291(n, a), `${n} não existe`);
-  assert.match(trechoDoChangelog(sec, 'Parcial'), /Nenhuma issue entra só em parte nesta versão\./);
-  // nenhuma issue adiada aparece em "Issues que fecham", nem dada por fechada em outra linha
+  for (const [n, teste, arquivo] of [[78, 'issue-78', 'loop-base-entrega.test.mjs'], [108, 'issue-108-na-branch', 'loop-caminho-entrega.test.mjs'], [112, 'issue-112', 'loop-base-entrega.test.mjs']]) {
+    assert.ok(linhaCom(fecha, new RegExp(`^- #${n}:`), 'Issues que fecham').includes(`\`${teste}\` (\`${arquivo}\`)`), `a #${n} não cita ${teste}`);
+    assert.ok(existeTeste291(teste, arquivo), `${teste} não existe`);
+  }
+  // nenhuma issue adiada aparece em "Issues que fecham", nem dada por fechada em outra linha; e todas as que a [2.9.0] prometia têm linha
   const adiado = trechoDoChangelog(sec, 'Adiado');
   for (const n of [93, 104, 115, 154, 109, 111, 137, 135, 209, 103, 136, 132, 99, 191, 90, 100, 107]) {
     assert.ok(!fecha.includes(`#${n}`), `a #${n} aparece em "Issues que fecham"`);
-    for (const x of adiado.split('\n')) if (new RegExp(`#${n}\\b`).test(x)) assert.doesNotMatch(x, /\bfech(a|am|ada|adas|ado|ou)\b|\bresolvid|\bentreg(ue|ou)\b/i, `a linha dá por entregue a #${n}: ${x.slice(0, 100)}`);
+    const linhas = adiado.split('\n').filter((x) => new RegExp(`#${n}\\b`).test(x));
+    assert.ok(linhas.length > 0, `a #${n} ficou sem destino em "Adiado"`);
+    for (const x of linhas) assert.doesNotMatch(x, /\bfech(a|am|ada|adas|ado|ou)\b|\bresolvid|\bentreg(ue|ou)\b/i, `a linha dá por entregue a #${n}: ${x.slice(0, 100)}`);
   }
-  // o destino de cada item que a [2.9.0] prometia para a 2.9.1
-  const itens = [
-    [/^- Para a 2\.9\.2: `REQ-PLN-1` \(#93, #104, #115\) e o resto da #154; `REQ-PLN-2` \(#109\); `REQ-GRD-2` \(#111\); o plano largo \(#137\); a ação `replanejar` \(#135\); a guarda que julga MCP só pelo nome e deixa o `WebFetch` passar sem conferência \(#209\)\.$/],
-    [/^- Para a 2\.9\.2, atrás da medição S8: o agente retomado \(`REQ-DNO-3`, #103\)\./],
-    [/^- Sem versão marcada: a mudança das mutações prescritas no `concluir` \(#136, item 2\)\. A medição S-A a refutou: /],
-    [/^- Para a 2\.9\.2, com 30 vereditos com categoria no diário \(senão 2\.10\.0\): a lista de ataque no brief \(#136, item 3\)\.$/],
-    [/^- Para a 2\.9\.2, depois do estudo pedido pelo dono: o freio de custo que manda a task ao dono \(#132; estava na 2\.10\.0\) e as outras paradas que só esperam um "sim"\.$/],
-    [/^- Para a 2\.9\.2, com a entrada do Stop capturada: o Stop que grava `sem_progresso` com o integrar vivo e a espera `suite_longa` declarada\.$/],
-    [/^- Para a 2\.10\.0, com o `REQ-PAR-2`: o restauro do gate lento rodando enquanto outro gate mede\. Para a 2\.9\.2: o `veredito-entrega` rodado na worktree de uma task grava o sha dela\.$/],
-    [/^- Sem versão marcada: a regra do teste alheio .*A repetição da medição S-M e a prova do relógio depois da cota, em sessão real, que a \[2\.9\.0\] deixou pendentes, também não foram feitas aqui\.$/],
-    [/^- Para a 2\.10\.0, como na \[2\.9\.0\]: o `encerrar` pelo orquestrador \(#99, #191\), o `REQ-AMB-1` \(#90, #100, #107\)/],
-  ];
-  for (const [re] of itens) linhaCom(adiado, re, 'Adiado');
-  // a S-A, inteira
-  assert.match(linhaCom(adiado, /^- Sem versão marcada: a mudança das mutações prescritas/, 'Adiado'), /das 213 reprovações de 1ª rodada nos diários, só 30 têm relatório legível, e nenhuma delas teria sido evitada pelas mutações prescritas \(0 de 30; 4 de 55 achados BLOCKER ou MAJOR\)\. O critério era 15 %\./);
 });
 
 test('changelog-291-backlog: o que o texto público não diz está em docs/backlog.md, 1 linha cada, e a linha da corrida da marca saiu', () => {
   const linhas = backlogDaRaiz().split('\n').filter((x) => x.startsWith('| '));
   assert.ok(!linhas.some((x) => /^\| Flaky GM-32 \(suíte final\): gate-restauro\.test\.mjs:1009 corrida-marca-morta-simultanea-so-um-mede/.test(x)), 'a linha da corrida da marca segue como instável');
   const novas = linhas.filter((x) => /^\| GM-37 /.test(x));
-  assert.equal(novas.length, 21, `${novas.length} linhas da GM-37`);
+  assert.equal(novas.length, 27, `${novas.length} linhas da GM-37`);
   for (const x of novas) assert.equal(x.split(' | ').length, 3, `a linha não tem as 3 colunas: ${x.slice(0, 80)}`);
   assert.doesNotMatch(novas.join('\n'), PRIVADO, 'as linhas da GM-37 citam caminho da máquina, nome de projeto ou PBI');
   for (const re of [
     /^\| GM-37 \(2\.9\.1, corrida da marca\): .*era defeito do produto/, /^\| GM-37 \(T1 c3 r2\): `relogio\.mjs:164`/, /^\| GM-37 \(T2 c2 r1, `lib\/base-entrega\.mjs`\)/, /^\| GM-37 \(T2 r2\): a guarda nega a subagent/,
     /^\| GM-37 \(T5 r2\): `gm37-t5\.json` T5bd/, /^\| GM-37 \(T7 c3 r1, `stop-loop\.mjs:104`\)/, /^\| GM-37 \(T9 c2 r2\): `comando-dono\.mjs:453`/, /^\| GM-37 \(T10 c3 r2 e c4 r1\)/,
-    /^\| GM-37 \(T11 r1, T16 r1, T0c r1\)/, /^\| GM-37 \(T13 c3 r2\): `guarda\.ts:235`/, /^\| GM-37 \(T6 r1\): `loop-cli-5\.test\.mjs:1497`/, /^\| GM-37 \(T8 r2\): ler o config de `origin` 1 vez/,
-    /^\| GM-37 \(T9 c2 r1\): `for-each-ref` e `show`/, /^\| GM-37 \(T17 r1\): `gm37-t17\.json` T17b/, /^\| GM-37 \(limpeza de mutações\): 76 mutações antigas/, /^\| GM-37 \(guarda parada no stdin, prioridade alta\)/,
-    /^\| GM-37 \(2\.9\.2\): o Stop gravou `loop\.parar` `sem_progresso`/, /^\| GM-37 \(T0c, M8\): `m8-quedas-sob-carga\.md`/, /^\| GM-37 \(CI Linux 29\/12, runs 52499576935 e 52528808481\)/, /^\| GM-37 \(testes que caíram no integrar\): `dois-assumir-um-ganha`/, /^\| GM-37 \(higiene de testes da 2\.9\.0\)/,
+    /^\| GM-37 \(T11 r1\): `concluir-rapidos\.test\.mjs`/, /^\| GM-37 \(T16 r1\): `encerrar-acerto\.test\.mjs`/, /^\| GM-37 \(T0c r1, `docs\/aprendizados\/gm37-medicoes\/m8-quedas-sob-carga\.md`\)/, /^\| GM-37 \(T14 r1, só teste\)/, /^\| GM-37 \(T15 c2 r1, `loop-aprendizado\.mjs`, `registro`\)/, /^\| GM-37 \(T9 c2 r2, `comando-dono\.mjs`, `secundariosPorArquivo`\)/, /^\| GM-37 \(T7, medição M7\)/, /^\| GM-37 \(T13 c3 r2\): `guarda\.ts:235`/, /^\| GM-37 \(T6 r1\): `loop-cli-5\.test\.mjs:1497`/, /^\| GM-37 \(T8 r2\): ler o config de `origin` 1 vez/,
+    /^\| GM-37 \(T9 c2 r1\): `for-each-ref` e `show`/, /^\| GM-37 \(T17 r1\): `gm37-t17\.json` T17b/, /^\| GM-37 \(limpeza de mutações\): 73 mutações têm/, /^\| GM-37 \(guarda parada no stdin, prioridade alta\)/,
+    /^\| GM-37 \(2\.9\.2\): o Stop gravou `loop\.parar` `sem_progresso`/, /^\| GM-37 \(T0c, M8\): `m8-quedas-sob-carga\.md`/, /^\| GM-37 \(CI Linux, teste dos sinais\): `concluir-rapidos\.test\.mjs` \(SIGTERM e SIGINT\) caiu em 5 runs/, /^\| GM-37 \(testes que caíram no integrar\): `dois-assumir-um-ganha`/, /^\| GM-37 \(higiene de testes da 2\.9\.0\)/,
   ]) assert.equal(linhas.filter((x) => re.test(x)).length, 1, `a linha não está 1 vez no backlog: ${re}`);
   assert.match(linhas.find((x) => /^\| GM-37 \(guarda parada no stdin/.test(x)), /na sonda, com o pai em `spawnSync`, 3 presas em 120 \(base 1 de 60, T13 2 de 60\); com o pai assíncrono, 0 em 120/);
 });
@@ -2605,14 +2624,8 @@ test('texto-da-2-9-1-readme: o README diz a 2.9.1 em 1 parágrafo, depois do da 
   assert.ok(p !== undefined, 'o README não tem o parágrafo da 2.9.1');
   assert.equal(readme.split('\n').filter((x) => /\(2\.9\.1\)\.\*\*/.test(x)).length, 1, 'o parágrafo da 2.9.1 está 1 vez');
   assert.ok(readme.indexOf(p) > readme.indexOf('(2.9.0).**'), 'o parágrafo da 2.9.1 vem depois do da 2.9.0');
-  assert.ok(p.startsWith('**Duas entregas no mesmo clone: worktree por entrega, sessão em outro checkout, registro na própria branch e gate com marca segura (2.9.1).**'));
-  assert.ok(p.includes('O `abrir` cria a worktree da task em `.harness/worktrees/<entrega>/<task>`, e duas entregas podem ter a mesma task abertas ao mesmo tempo; a worktree aberta antes da atualização segue valendo até o `fechar`.'));
-  assert.ok(p.includes('Uma sessão com a pasta de trabalho em outro checkout abre e integra lá, e o `registro` commita só na branch da própria entrega.'));
-  assert.ok(p.includes('Com o plano em dois lugares vale o de commit mais recente, com aviso.'));
-  assert.ok(p.includes('Um gate deixa de tirar a marca de outro, e o relato do gate que cai traz a mensagem do teste.'));
-  assert.ok(p.includes('Fecha a #78, a #108 e a #112; quem volta à 2.9.0 não tem a worktree nova achada por ela, então integre ou feche as tasks abertas antes.'));
-  assert.ok(p.endsWith('Detalhe, os limites e o adiado (inclusive as medições S-A e S8): `CHANGELOG.md` [2.9.1].'));
-  assert.doesNotMatch(p, PRIVADO);
+  assert.equal(hash12(p.replace(/\s+/g, ' ').trim()), '3481b9607f99', 'o parágrafo da 2.9.1 no README mudou: meça a frase e troque o hash');
+  assert.ok(p.includes('Fecha a #78, a #108 e a #112;') && p.endsWith('`CHANGELOG.md` [2.9.1].'));
 });
 
 test('limites-da-2-9-1-medidos-no-produto: os 2 efeitos do corte do prefixo dos achados em worktree antiga com id de forma de entrega, e o painel que narra "integrando" para o gate rodado dentro dela', async () => {
@@ -2626,4 +2639,81 @@ test('limites-da-2-9-1-medidos-no-produto: os 2 efeitos do corte do prefixo dos 
   const novo = progressoMedido('BLOCKER /r/.harness/worktrees/GM-2/T1/src/a.ts:10 um', 'BLOCKER /r/.harness/worktrees/GM-2/T1/test/a.ts:10 dois', raiz);
   assert.equal(novo.progresso, true, 'no caminho da entrega os dois arquivos seguem diferentes');
   for (const comando of ['cd /r/.harness/worktrees/GM-2/T5 && node gate-task.mjs --x', 'cd /r/.harness/worktrees/T5 && node gate-task.mjs --x']) assert.deepEqual(integrandoDe([{ comando, texto: '' }]), ['T5'], comando);
+});
+
+/**
+ * O `/encerrar` pelo hook real, com a base reescrita depois do merge (a PR saiu da base, o conteúdo dela não), o plano da entrega na raiz e um 2º checkout dela.
+ * `na_base`: o commit do merge continua na base (o controle). Devolve o que o caso muda e `encerrar()`, com a resposta e quantas entregas ficaram encerradas.
+ */
+function cenaDoEncerrar({ naBase = false } = {}) {
+  const base = realpathSync(mkdtempSync(join(tmpdir(), 'encerrar-291-')));
+  const raiz = join(base, 'raiz');
+  const dir = join(raiz, '.harness', 'entregas', 'GM-20');
+  const g = (...a) => {
+    const r = spawnSync('git', ['-c', 'user.name=F', '-c', 'user.email=f@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: raiz, encoding: 'utf8', env: ENV_GIT });
+    assert.equal(r.status, 0, `git ${a.join(' ')}: ${r.stderr}`);
+    return r.stdout.trim();
+  };
+  const grava = (onde, id) => { mkdirSync(join(onde, '.harness', 'entregas', id), { recursive: true }); writeFileSync(join(onde, '.harness', 'entregas', id, 'plano.json'), JSON.stringify(planoCli([{ id: 'T1', deps: [], arquivos: ['src/comum.ts'] }], id))); };
+  const commita = (msg) => { g('add', '-A'); g('commit', '-q', '-m', msg); return g('rev-parse', 'HEAD'); };
+  mkdirSync(raiz);
+  spawnSync('git', ['init', '-q', '--bare', '-b', 'main', join(base, 'origin.git')], { env: ENV_GIT });
+  g('init', '-q', '-b', 'main');
+  writeFileSync(join(raiz, 'harness.config.json'), JSON.stringify({ entrega: { politica: 'sob_demanda', base: 'main' } }));
+  grava(raiz, 'GM-20');
+  commita('base');
+  g('remote', 'add', 'origin', join(base, 'origin.git')); g('push', '-q', 'origin', 'main'); g('remote', 'set-head', 'origin', 'main');
+  for (const id of ['GM-20', 'GM-21']) g('worktree', 'add', '-q', '-b', `enabler/${id}-b`, join(base, id));
+  mkdirSync(join(raiz, 'src'));
+  writeFileSync(join(raiz, 'src', 'comum.ts'), 'comum\n');
+  let oid = commita('squash da PR');
+  if (!naBase) { const daPr = oid; g('reset', '-q', '--hard', 'HEAD^'); mkdirSync(join(raiz, 'src'), { recursive: true }); writeFileSync(join(raiz, 'src', 'comum.ts'), 'comum\n'); commita('release'); oid = daPr; }
+  g('push', '-q', '-f', 'origin', 'main');
+  const pr = { number: 10, state: 'MERGED', mergedAt: new Date().toISOString().replace(/\.\d+Z$/, 'Z'), baseRefName: 'main', mergeCommit: { oid }, changedFiles: 1, files: [{ path: 'src/comum.ts', additions: 1, deletions: 0 }], commits: [{ oid: 'a'.repeat(40) }] };
+  mkdirSync(join(base, 'bin'));
+  writeFileSync(join(base, 'bin', 'gh'), `#!/bin/sh\ncat <<'FIM'\n${JSON.stringify(pr)}\nFIM\n`, { mode: 0o755 });
+  const encerrar = () => {
+    const env = { ...ENV_GIT, PATH: `${join(base, 'bin')}:${process.env.PATH}` };
+    delete env.CLAUDE_PROJECT_DIR;
+    const entrada = { session_id: 'S-dono', cwd: raiz, hook_event_name: 'UserPromptExpansion', command_name: 'gabarito-mestre:encerrar', command_args: 'GM-20 10', command_source: 'plugin' };
+    const r = spawnSync(process.execPath, [join(PLUGIN, 'gates', 'scripts', 'comando-dono.mjs')], { cwd: raiz, encoding: 'utf8', input: JSON.stringify(entrada), env });
+    assert.equal(r.status, 0, r.stderr);
+    const j = JSON.parse(r.stdout);
+    return { recusa: j.decision === 'block' ? j.reason : null, dito: j.systemMessage ?? '', gravados: diario.ler(dir).filter((e) => e.tipo === 'entrega.encerrada').length };
+  };
+  return { raiz, dir, g, grava, outro: join(base, 'GM-21'), registro: join(raiz, '.git', 'worktrees'), encerrar };
+}
+
+test('encerrar-base-reescrita-recusa-e-a-saida: base reescrita e sobra em .git/worktrees, ou plano de outro checkout que cita o mesmo arquivo ou não se lê ⇒ pr_sem_a_entrega e nada gravado; a saída que o CHANGELOG diz encerra; com o commit na base, ou com diário, não recusa', () => {
+  const passou = (r, rotulo) => { assert.equal(r.recusa, null, rotulo); assert.equal(r.gravados, 1, rotulo); };
+  const recusou = (r, causa, rotulo) => { assert.match(r.recusa ?? r.dito, /pr_sem_a_entrega/, rotulo); assert.match(r.recusa, causa, rotulo); assert.equal(r.gravados, 0, rotulo); };
+  const sobras = { '.DS_Store': (p) => writeFileSync(p, 'x'), velha: (p) => mkdirSync(p) };
+  passou(cenaDoEncerrar().encerrar(), 'base reescrita, sem sobra: o conteúdo prova');
+  for (const [nome, cria] of Object.entries(sobras)) {
+    const c = cenaDoEncerrar();
+    cria(join(c.registro, nome));
+    recusou(c.encerrar(), new RegExp(`plano de \\.git/worktrees/${nome.replace('.', '\\.')} ilegível: só o plano\\.json prova`), nome);
+    c.g('worktree', 'prune');
+    assert.deepEqual(readdirSync(c.registro).sort(), ['GM-20', 'GM-21'], 'o prune só apaga a sobra');
+    passou(c.encerrar(), `${nome}, depois do prune`);
+  }
+  // o plano da outra entrega, que só existe no checkout dela
+  const comum = cenaDoEncerrar();
+  comum.grava(comum.outro, 'GM-21');
+  recusou(comum.encerrar(), /só arquivo comum a outro plano: src\/comum\.ts/, 'arquivo comum');
+  comum.g('worktree', 'remove', '--force', comum.outro);
+  passou(comum.encerrar(), 'sem o outro checkout');
+  const torto = cenaDoEncerrar();
+  torto.grava(torto.outro, 'GM-21');
+  writeFileSync(join(torto.outro, '.harness', 'entregas', 'GM-21', 'plano.json'), '{ torto');
+  recusou(torto.encerrar(), /plano de GM-21 ilegível/, 'plano que não se lê');
+  // os controles: a sobra só pesa com a base reescrita e sem diário
+  const naBase = cenaDoEncerrar({ naBase: true });
+  sobras['.DS_Store'](join(naBase.registro, '.DS_Store'));
+  passou(naBase.encerrar(), 'commit na base');
+  const comDiario = cenaDoEncerrar();
+  sobras['.DS_Store'](join(comDiario.registro, '.DS_Store'));
+  const ev = diario.append(comDiario.dir, 'loop', { ts: new Date().toISOString(), autor: 't', sessao: 'loop', agente: 'orquestrador', tipo: 'task.iniciada', dados: { task: 'T1', papel: 'implementador' } });
+  assert.equal(ev.gravado, 'evento', JSON.stringify(ev));
+  passou(comDiario.encerrar(), 'entrega com diário: sem a prova da PR');
 });

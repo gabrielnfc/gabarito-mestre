@@ -7,7 +7,7 @@ A mesma janela tem um segundo sintoma, mais frequente aqui: um dos gates cai com
 ## Método
 
 - Máquina: macOS, 16 núcleos, Node v24.14.1. A CI que falhou é Ubuntu; nada foi rodado em Linux.
-- Cópias de `gates/{dist,lib,scripts}` em `/private/tmp/claude-502/s/380878360894/scratchpad/corrida-marca`:
+- Cópias de `gates/{dist,lib,scripts}` numa pasta temporária, fora do repositório:
   - `r0`: código intacto (`restauro.mjs` conferido com `cmp`).
   - `r`: com pausas, traço e as 2 formas de correção.
 - `filho.mjs` segue o filho do teste da linha 1009: `prepararRecurso`, `abrirMarca`, mede, `retirarMarca`. São processos reais.
@@ -123,4 +123,4 @@ Não exige gancho no produto. O filho roda com `node --import pre.mjs`, que troc
 
 ## O que ficou
 
-Cópias, scripts e voltas (16 MB) em `/private/tmp/claude-502/s/380878360894/scratchpad/corrida-marca`. Nenhum processo aberto. No repositório, só este relatório.
+As cópias, os scripts e as voltas (16 MB) ficaram fora do repositório, numa pasta temporária, e não foram publicados. O conserto e os testes que nasceram desta medição estão em `gates/lib/restauro.mjs` e `gates/test/restauro-marca-atomica.test.mjs`.
